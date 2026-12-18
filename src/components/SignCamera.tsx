@@ -17,10 +17,12 @@ import {
   CAMERA_SETUP_STEPS,
   SETUP_HOLD_FRAMES,
   evaluateSetupFrame,
+  faceFromBoundingBox,
   readCameraSetupDone,
   sampleScene,
   writeCameraSetupDone,
   type CameraSetupStepId,
+  type FaceMetrics,
   type SetupFrameEvaluation,
   type SetupTone,
 } from "@/lib/cameraSetup";
@@ -117,7 +119,6 @@ function SetupOverlay({
   modelReady,
   onSkip,
   onBack,
-  onAdvance,
 }: {
   stepIndex: number;
   evaluation: SetupFrameEvaluation | null;
@@ -125,19 +126,31 @@ function SetupOverlay({
   modelReady: boolean;
   onSkip: () => void;
   onBack: () => void;
-  onAdvance: () => void;
 }) {
   const step = CAMERA_SETUP_STEPS[stepIndex];
+  const isHandCheck = step?.id === "check";
   const tone = evaluation?.tone ?? "searching";
   const coaching =
     evaluation?.coaching ||
-    (!modelReady ? "Starting hand tracker…" : step?.instruction);
+    (!modelReady
+      ? "Starting face tracker…"
+      : step?.instruction);
   const quality = evaluation?.quality ?? 0;
+  const face = evaluation?.face;
   const hand = evaluation?.hand;
-  // Mirrored video → flip X for on-screen marker
-  const markerLeft = hand ? `${(1 - hand.centerX) * 100}%` : null;
-  const markerTop = hand ? `${hand.centerY * 100}%` : null;
-  const guideScale = 0.88 + Math.min(0.22, quality * 0.22);
+  // Prefer face marker; hand only on final check. Mirrored video → flip X.
+  const track = isHandCheck ? hand : face;
+  const markerLeft = track ? `${(1 - track.centerX) * 100}%` : null;
+  const markerTop = track ? `${track.centerY * 100}%` : null;
+  const faceBox = !isHandCheck && face
+    ? {
+        left: `${(1 - face.centerX - face.width / 2) * 100}%`,
+        top: `${(face.centerY - face.height / 2) * 100}%`,
+        width: `${face.width * 100}%`,
+        height: `${face.height * 100}%`,
+      }
+    : null;
+  const guideScale = 0.92 + Math.min(0.14, quality * 0.14);
   const ringOffset =
     RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
   const lightMean = evaluation?.light?.mean;
@@ -150,7 +163,11 @@ function SetupOverlay({
         <div className="absolute inset-0 bg-black/35" />
 
         <motion.div
-          className={`absolute left-1/2 top-[4%] h-[72%] w-[min(72%,28rem)] -translate-x-1/2 rounded-[46%_46%_40%_40%] border-[2.5px] transition-colors duration-150 sm:w-[min(58%,32rem)] ${setupToneClass(tone)}`}
+          className={`absolute left-1/2 -translate-x-1/2 border-[2.5px] transition-colors duration-150 ${
+            isHandCheck
+              ? "top-[8%] h-[70%] w-[min(70%,26rem)] rounded-[46%_46%_40%_40%] sm:w-[min(55%,30rem)]"
+              : "top-[12%] aspect-square w-[min(58%,20rem)] rounded-full sm:w-[min(42%,22rem)]"
+          } ${setupToneClass(tone)}`}
           animate={{ scale: guideScale }}
           transition={{ type: "spring", stiffness: 220, damping: 22 }}
           style={{
@@ -160,7 +177,17 @@ function SetupOverlay({
                 : "0 0 0 9999px rgba(0,0,0,0.4)",
           }}
         />
-        <div className="absolute left-1/2 top-[6%] h-[12%] w-[18%] max-w-[8rem] -translate-x-1/2 rounded-full border border-white/30" />
+
+        {/* Live face box from detector */}
+        {faceBox && (
+          <motion.div
+            className={`absolute rounded-full border-2 ${
+              tone === "good" ? "border-[var(--tally)]" : "border-white/80"
+            }`}
+            style={faceBox}
+            transition={{ type: "spring", stiffness: 280, damping: 28 }}
+          />
+        )}
 
         {markerLeft && markerTop && (
           <motion.div
@@ -248,9 +275,14 @@ function SetupOverlay({
                   {bgBusy ? "Busy bg" : "Plain bg"}
                 </span>
               )}
-              {hand && (
+              {face && !isHandCheck && (
                 <span className="bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70">
-                  Dist {Math.round(hand.span * 100)}
+                  Face {Math.round(face.height * 100)}
+                </span>
+              )}
+              {isHandCheck && hand && (
+                <span className="bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70">
+                  Hand {Math.round(hand.span * 100)}
                 </span>
               )}
             </div>
@@ -281,13 +313,6 @@ function SetupOverlay({
               </p>
             </div>
             <div className="flex shrink-0 gap-1.5">
-              <button
-                type="button"
-                onClick={onSkip}
-                className="border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white/70 transition hover:text-white"
-              >
-                Skip
-              </button>
               {stepIndex > 0 && (
                 <button
                   type="button"
@@ -299,12 +324,10 @@ function SetupOverlay({
               )}
               <button
                 type="button"
-                onClick={onAdvance}
-                className="border border-white/25 px-2.5 py-1.5 text-xs font-medium text-white/80 transition hover:bg-white/10"
+                onClick={onSkip}
+                className="border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white/70 transition hover:text-white"
               >
-                {stepIndex >= CAMERA_SETUP_STEPS.length - 1
-                  ? "Finish"
-                  : "Skip step"}
+                Skip setup
               </button>
             </div>
           </div>
@@ -363,6 +386,22 @@ export function SignCamera({
       gestures?: Array<Array<{ categoryName: string; score: number }>>;
       landmarks?: Array<Array<{ x: number; y: number; z: number }>>;
       handednesses?: Array<Array<{ categoryName: string }>>;
+    };
+    close?: () => void;
+  } | null>(null);
+  const faceDetectorRef = useRef<{
+    detectForVideo: (
+      video: HTMLVideoElement,
+      timestampMs: number
+    ) => {
+      detections: Array<{
+        boundingBox?: {
+          originX: number;
+          originY: number;
+          width: number;
+          height: number;
+        };
+      }>;
     };
     close?: () => void;
   } | null>(null);
@@ -562,37 +601,57 @@ export function SignCamera({
     let cancelled = false;
 
     async function initMediaPipe() {
-      if (!recognizerRef.current) {
+      if (!recognizerRef.current || (setupActive && !faceDetectorRef.current)) {
         setModelStatus("loading");
         try {
           const vision = await import("@mediapipe/tasks-vision");
           const fileset = await vision.FilesetResolver.forVisionTasks(
             "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
           );
-          const recognizer = await withSilencedTfliteInfo(() =>
-            vision.GestureRecognizer.createFromOptions(fileset, {
-              baseOptions: {
-                modelAssetPath:
-                  "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
-                delegate: "GPU",
-              },
-              runningMode: "VIDEO",
-              numHands: 1,
-            })
-          );
-          if (cancelled) {
-            recognizer.close();
-            return;
+          if (!recognizerRef.current) {
+            const recognizer = await withSilencedTfliteInfo(() =>
+              vision.GestureRecognizer.createFromOptions(fileset, {
+                baseOptions: {
+                  modelAssetPath:
+                    "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
+                  delegate: "GPU",
+                },
+                runningMode: "VIDEO",
+                numHands: 1,
+              })
+            );
+            if (cancelled) {
+              recognizer.close();
+              return;
+            }
+            recognizerRef.current = recognizer;
           }
-          recognizerRef.current = recognizer;
+          if (setupActive && !faceDetectorRef.current) {
+            const faceDetector = await withSilencedTfliteInfo(() =>
+              vision.FaceDetector.createFromOptions(fileset, {
+                baseOptions: {
+                  modelAssetPath:
+                    "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+                  delegate: "GPU",
+                },
+                runningMode: "VIDEO",
+                minDetectionConfidence: 0.5,
+              })
+            );
+            if (cancelled) {
+              faceDetector.close();
+              return;
+            }
+            faceDetectorRef.current = faceDetector;
+          }
           setModelStatus("ready");
         } catch (err) {
           if (!cancelled) {
             setModelStatus("error");
             setErrorMsg(
               err instanceof Error
-                ? `Hand model unavailable (${err.message}). Use relay keys below.`
-                : "Hand model unavailable. Use relay keys below."
+                ? `Vision model unavailable (${err.message}). Use relay keys below.`
+                : "Vision model unavailable. Use relay keys below."
             );
           }
           return;
@@ -638,9 +697,34 @@ export function SignCamera({
               if (needsScene && video) {
                 setupSceneRef.current = sampleScene(video);
               }
+
+              let face: FaceMetrics | null = null;
+              const faceDetector = faceDetectorRef.current;
+              if (faceDetector && setupStepIdRef.current !== "check") {
+                try {
+                  const faceRes = withSilencedTfliteInfo(() =>
+                    faceDetector.detectForVideo(video, now)
+                  );
+                  const box = faceRes.detections[0]?.boundingBox;
+                  if (box) {
+                    face = faceFromBoundingBox(
+                      box,
+                      video.videoWidth,
+                      video.videoHeight
+                    );
+                  }
+                } catch {
+                  // Face detector can throw on a bad frame — keep last coaching
+                }
+              }
+
               const evaluation = evaluateSetupFrame({
                 stepId: setupStepIdRef.current,
-                landmarks: landmarks ?? null,
+                face,
+                landmarks:
+                  setupStepIdRef.current === "check"
+                    ? landmarks ?? null
+                    : null,
                 scene: setupSceneRef.current,
               });
               setSetupEval(evaluation);
@@ -733,6 +817,8 @@ export function SignCamera({
     return () => {
       stopCamera();
       recognizerRef.current?.close?.();
+      faceDetectorRef.current?.close?.();
+      faceDetectorRef.current = null;
     };
   }, [stopCamera]);
 
@@ -886,7 +972,6 @@ export function SignCamera({
             modelReady={modelStatus === "ready"}
             onSkip={() => finishSetup(true)}
             onBack={() => setSetupStepIndex((i) => Math.max(0, i - 1))}
-            onAdvance={() => advanceSetupRef.current()}
           />
         )}
 

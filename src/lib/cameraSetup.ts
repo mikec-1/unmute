@@ -1,6 +1,6 @@
 /**
  * Mirrors CAMERA_SETUP.md — Face ID–style framing before live signs.
- * All checks are meant to run every video frame for live coaching.
+ * Frame / distance / height use the face; the final check uses a hand.
  */
 
 export const CAMERA_SETUP_STORAGE_KEY = "unmute.cameraSetup.done.v1";
@@ -19,7 +19,6 @@ export type CameraSetupStepId =
 export interface CameraSetupStep {
   id: CameraSetupStepId;
   title: string;
-  /** Fallback when live coaching has not started yet */
   instruction: string;
   hint: string;
 }
@@ -28,26 +27,26 @@ export const CAMERA_SETUP_STEPS: CameraSetupStep[] = [
   {
     id: "frame",
     title: "Get in frame",
-    instruction: "Fit your head, shoulders, and both hands inside the guide.",
-    hint: "Raise a hand so Unmute can see you — nothing cut off at the edges.",
+    instruction: "Center your face in the oval — head and shoulders visible.",
+    hint: "Look at the camera. The ring tracks your face, not your hand.",
   },
   {
     id: "distance",
     title: "Find the distance",
-    instruction: "Sit about an arm’s length from the camera (~40–70 cm).",
-    hint: "Move until the ring fills — not too close, not too far.",
+    instruction: "Sit about an arm’s length away (~40–70 cm).",
+    hint: "Move until your face fills the oval comfortably.",
   },
   {
     id: "height",
     title: "Height & angle",
-    instruction: "Camera at eye / upper-chest level. Face the lens square-on.",
-    hint: "Keep your hand in the middle of the guide, not the bottom edge.",
+    instruction: "Camera at eye level. Face the lens square-on.",
+    hint: "Keep your face centered — not too high or low in the frame.",
   },
   {
     id: "light",
     title: "Light from the front",
     instruction: "Soft light in front of you. No bright window behind you.",
-    hint: "Watch the live meter — backlight washes out hands.",
+    hint: "Backlight washes out your face and hands.",
   },
   {
     id: "background",
@@ -58,10 +57,17 @@ export const CAMERA_SETUP_STEPS: CameraSetupStep[] = [
   {
     id: "check",
     title: "Raise a hand",
-    instruction: "Hold one hand up in the guide until it locks.",
-    hint: "When the ring completes, Unmute can read your signs.",
+    instruction: "Hold one hand up until it locks.",
+    hint: "Last check — then Unmute can read your signs.",
   },
 ];
+
+export interface FaceMetrics {
+  centerX: number;
+  centerY: number;
+  width: number;
+  height: number;
+}
 
 export interface HandMetrics {
   span: number;
@@ -90,11 +96,33 @@ export interface SetupFrameEvaluation {
   ok: boolean;
   tone: SetupTone;
   coaching: string;
-  /** 0–1 quality for the current step (drives ring color / scale) */
   quality: number;
+  face: FaceMetrics | null;
   hand: HandMetrics | null;
   light: LightMetrics | null;
   background: BackgroundMetrics | null;
+}
+
+/** Guide region for face (normalized). */
+const FACE_GUIDE = {
+  x0: 0.28,
+  x1: 0.72,
+  y0: 0.12,
+  y1: 0.72,
+};
+
+export function faceFromBoundingBox(
+  box: { originX: number; originY: number; width: number; height: number },
+  frameW: number,
+  frameH: number
+): FaceMetrics | null {
+  if (!frameW || !frameH || box.width <= 0 || box.height <= 0) return null;
+  return {
+    centerX: (box.originX + box.width / 2) / frameW,
+    centerY: (box.originY + box.height / 2) / frameH,
+    width: box.width / frameW,
+    height: box.height / frameH,
+  };
 }
 
 export function handMetrics(
@@ -128,46 +156,23 @@ export function handMetrics(
   };
 }
 
-export function handSpanRatio(
-  landmarks: Array<{ x: number; y: number }>
-): number {
-  return handMetrics(landmarks).span;
-}
-
-export function isGoodHandDistance(span: number): boolean {
-  return span >= 0.14 && span <= 0.42;
-}
-
-export function isHandTooClose(span: number): boolean {
-  return span > 0.42;
-}
-
-export function isHandTooFar(span: number): boolean {
-  return span > 0 && span < 0.14;
-}
-
-/** Guide region in mirrored video coords (x grows left→right in landmark space). */
-const GUIDE = {
-  x0: 0.22,
-  x1: 0.78,
-  y0: 0.08,
-  y1: 0.88,
-};
-
-function handInGuide(hand: HandMetrics): boolean {
+function faceInGuide(face: FaceMetrics): boolean {
   return (
-    hand.minX >= GUIDE.x0 - 0.04 &&
-    hand.maxX <= GUIDE.x1 + 0.04 &&
-    hand.minY >= GUIDE.y0 - 0.04 &&
-    hand.maxY <= GUIDE.y1 + 0.06
+    face.centerX >= FACE_GUIDE.x0 &&
+    face.centerX <= FACE_GUIDE.x1 &&
+    face.centerY >= FACE_GUIDE.y0 &&
+    face.centerY <= FACE_GUIDE.y1
   );
 }
 
-function distanceQuality(span: number): number {
-  if (span <= 0) return 0;
-  const ideal = 0.26;
-  const score = 1 - Math.min(1, Math.abs(span - ideal) / 0.2);
-  return Math.max(0, score);
+/** Ideal face height in frame ≈ head-and-shoulders distance. */
+function faceDistanceQuality(face: FaceMetrics): number {
+  const ideal = 0.28;
+  return Math.max(0, 1 - Math.min(1, Math.abs(face.height - ideal) / 0.18));
+}
+
+export function isGoodFaceDistance(face: FaceMetrics): boolean {
+  return face.height >= 0.16 && face.height <= 0.42;
 }
 
 export function sampleScene(
@@ -228,7 +233,6 @@ export function sampleScene(
     risky: cornerBias > 35 || center < 45,
   };
 
-  // Edge strip variance ≈ cluttered background
   const edgeSamples: number[] = [];
   for (let x = 0; x < sw; x += 2) {
     edgeSamples.push(lumAt(x, 2), lumAt(x, sh - 3));
@@ -249,20 +253,18 @@ export function sampleScene(
   return { light, background };
 }
 
-/** @deprecated use sampleScene */
-export function sampleBacklightRisk(video: HTMLVideoElement): LightMetrics | null {
-  return sampleScene(video)?.light ?? null;
-}
-
 export function evaluateSetupFrame(params: {
   stepId: CameraSetupStepId;
+  face?: FaceMetrics | null;
   landmarks?: Array<{ x: number; y: number }> | null;
   scene?: { light: LightMetrics; background: BackgroundMetrics } | null;
 }): SetupFrameEvaluation {
-  const { stepId, landmarks, scene } = params;
+  const { stepId, face = null, landmarks, scene } = params;
   const hand = landmarks?.length ? handMetrics(landmarks) : null;
   const light = scene?.light ?? null;
   const background = scene?.background ?? null;
+
+  const base = { face, hand, light, background };
 
   const searching = (
     coaching: string,
@@ -272,9 +274,7 @@ export function evaluateSetupFrame(params: {
     tone: "searching",
     coaching,
     quality,
-    hand,
-    light,
-    background,
+    ...base,
   });
 
   const adjust = (
@@ -285,9 +285,7 @@ export function evaluateSetupFrame(params: {
     tone: "adjust",
     coaching,
     quality,
-    hand,
-    light,
-    background,
+    ...base,
   });
 
   const good = (
@@ -298,72 +296,56 @@ export function evaluateSetupFrame(params: {
     tone: "good",
     coaching,
     quality,
-    hand,
-    light,
-    background,
+    ...base,
   });
 
   switch (stepId) {
     case "frame": {
-      if (!hand) return searching("Raise a hand inside the outline…");
-      if (!handInGuide(hand)) {
-        const left = hand.centerX < GUIDE.x0;
-        const right = hand.centerX > GUIDE.x1;
-        const high = hand.centerY < GUIDE.y0;
-        const low = hand.centerY > GUIDE.y1;
-        if (left) return adjust("Move right into the guide", 0.25);
-        if (right) return adjust("Move left into the guide", 0.25);
-        if (high) return adjust("Lower your hand a little", 0.3);
-        if (low) return adjust("Raise your hand into the guide", 0.3);
-        return adjust("Bring hands fully inside the outline", 0.35);
+      if (!face) return searching("Look at the camera — finding your face…");
+      if (!faceInGuide(face)) {
+        if (face.centerX < FACE_GUIDE.x0)
+          return adjust("Move right to center your face", 0.3);
+        if (face.centerX > FACE_GUIDE.x1)
+          return adjust("Move left to center your face", 0.3);
+        if (face.centerY < FACE_GUIDE.y0)
+          return adjust("Lower the camera a little", 0.35);
+        if (face.centerY > FACE_GUIDE.y1)
+          return adjust("Raise the camera or sit taller", 0.35);
+        return adjust("Center your face in the oval", 0.4);
       }
-      if (hand.span < 0.08) {
-        return adjust("Come closer so shoulders and hands fit", 0.4);
-      }
-      return good("In frame — hold still", Math.min(1, 0.55 + hand.span));
+      return good("Face in frame — hold still", 0.85);
     }
     case "distance": {
-      if (!hand) return searching("Show a hand so we can measure distance…");
-      const q = distanceQuality(hand.span);
-      if (isHandTooClose(hand.span)) {
-        return adjust("Too close — scoot back", q);
-      }
-      if (isHandTooFar(hand.span)) {
-        return adjust("Too far — move closer", q);
-      }
-      if (isGoodHandDistance(hand.span)) {
-        return good("Distance locked — hold", Math.max(0.75, q));
+      if (!face) return searching("Looking for your face to measure distance…");
+      const q = faceDistanceQuality(face);
+      if (face.height > 0.42) return adjust("Too close — scoot back", q);
+      if (face.height < 0.16) return adjust("Too far — move closer", q);
+      if (isGoodFaceDistance(face)) {
+        return good("Distance looks good — hold", Math.max(0.8, q));
       }
       return adjust("Keep adjusting until the ring fills", q);
     }
     case "height": {
-      if (!hand) return searching("Hold a hand at chest height…");
-      // Mid-guide Y ≈ eye/chest framing for laptop cams
-      if (hand.centerY > 0.72) {
-        return adjust("Raise the camera or sit taller", 0.3);
-      }
-      if (hand.centerY < 0.18) {
+      if (!face) return searching("Looking for your face…");
+      if (face.centerY > 0.62)
+        return adjust("Raise the camera toward eye level", 0.35);
+      if (face.centerY < 0.18)
         return adjust("Lower the camera a touch", 0.35);
-      }
-      if (Math.abs(hand.centerX - 0.5) > 0.22) {
-        return adjust("Center yourself — face the lens square-on", 0.45);
-      }
+      if (Math.abs(face.centerX - 0.5) > 0.18)
+        return adjust("Face the lens square-on — center yourself", 0.45);
       return good("Height & angle look good — hold", 0.9);
     }
     case "light": {
       if (!light) return searching("Checking light…");
-      if (light.mean < 45) {
+      if (light.mean < 45)
         return adjust("Too dark — add soft light in front", light.mean / 120);
-      }
-      if (light.cornerBias > 35) {
+      if (light.cornerBias > 35)
         return adjust(
           "Bright light behind you — turn so light is in front",
           Math.max(0.15, 1 - light.cornerBias / 80)
         );
-      }
-      if (light.mean > 210) {
+      if (light.mean > 210)
         return adjust("Too bright — soften the front light", 0.5);
-      }
       return good(
         "Front light looks good — hold",
         Math.min(1, 0.55 + light.mean / 255)
@@ -371,19 +353,22 @@ export function evaluateSetupFrame(params: {
     }
     case "background": {
       if (!background) return searching("Checking background…");
-      if (background.busy) {
+      if (background.busy)
         return adjust(
           "Background is busy — face a plain wall",
           Math.max(0.1, 1 - background.edgeVariance / 5000)
         );
-      }
       return good("Background looks plain — hold", 0.92);
     }
     case "check": {
       if (!hand) return searching("Raise one hand and hold…");
-      if (!handInGuide(hand) || hand.span < 0.1) {
-        return adjust("Hold your hand steady inside the guide", 0.35);
-      }
+      const inGuide =
+        hand.centerX > 0.15 &&
+        hand.centerX < 0.85 &&
+        hand.centerY > 0.1 &&
+        hand.centerY < 0.9;
+      if (!inGuide || hand.span < 0.1)
+        return adjust("Hold your hand steady in view", 0.35);
       return good("Hand locked — finishing…", 1);
     }
     default:

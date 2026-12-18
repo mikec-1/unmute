@@ -6,12 +6,13 @@ Source tip from Track A [`ASL.md`](https://github.com/mikec-1/unmute/blob/feat/t
 
 ## Quick checklist
 
-1. **Frame** — Head, shoulders, and both hands fit inside the on-screen guide. Nothing cut off at the edges.
-2. **Distance** — About an arm’s length from the lens (~40–70 cm). Too close and hands clip; too far and MediaPipe misses them.
-3. **Height** — Camera near eye / upper-chest level. Laptop lid angled so you look roughly straight into the lens (not steeply up or down).
+1. **Frame** — Center your **face** in the oval (head and shoulders visible). Setup tracks your face like Face ID — not your hand.
+2. **Distance** — About an arm’s length from the lens (~40–70 cm). Too close and the face fills the oval; too far and detection drops.
+3. **Height** — Camera near eye level. Laptop lid angled so you look roughly straight into the lens (not steeply up or down).
 4. **Angle** — Face the camera square-on. Sit centered; avoid strong side profile.
-5. **Light** — Soft light from the **front** (window or lamp in front of you). Avoid a bright window or lamp **behind** you — backlight kills hand contrast.
+5. **Light** — Soft light from the **front** (window or lamp in front of you). Avoid a bright window or lamp **behind** you — backlight kills face/hand contrast.
 6. **Background** — Plain, flat wall or plane behind you. Busy shelves, moving people, and patterned curtains cause false triggers.
+7. **Hand check** — Final step only: raise one hand so sign recognition can lock.
 
 ## Why this matters
 
