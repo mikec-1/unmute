@@ -23,6 +23,9 @@ assert.equal(detectHeadYesNo(oneDip, base), null, 'single dip');
 assert.equal(detectHeadYesNo(shake, base), 'Head_Shake', 'clear shake');
 assert.equal(detectHeadYesNo(shake), 'Head_Shake', 'shake without calibration');
 assert.equal(detectHeadYesNo(lookAside, base), null, 'looking to one side');
+const glance = series(t => [0.02 + 0.25 * Math.sin(Math.min(t, 0.6) / 0.6 * Math.PI), 0.5]);   // one look aside and back
+assert.equal(detectHeadYesNo(glance), null, 'one glance without calibration is not a No');
+assert.equal(detectHeadYesNo(glance, base), null, 'one glance with calibration is not a No');
 assert.equal(detectHeadYesNo(diagonal, base), null, 'unclear diagonal move');
 // A jittery calibration raises the bar, so the same nod no longer counts.
 assert.equal(detectHeadYesNo(nod, {...base, pitchNoise: 0.04}), null, 'noisy setup needs a bigger nod');
