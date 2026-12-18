@@ -19,7 +19,6 @@ export type CameraSetupStepId =
   | "distance"
   | "height"
   | "light"
-  | "background"
   | "check";
 
 export interface CameraSetupStep {
@@ -55,12 +54,6 @@ export const CAMERA_SETUP_STEPS: CameraSetupStep[] = [
     hint: "Backlight washes out your face and hands.",
   },
   {
-    id: "background",
-    title: "Plain background",
-    instruction: "Use a flat wall or plain plane behind you.",
-    hint: "Busy shelves and moving people cause false triggers.",
-  },
-  {
     id: "check",
     title: "Raise a hand",
     instruction: "Hold one hand up until it locks.",
@@ -73,7 +66,6 @@ export const SETUP_SUCCESS_COPY: Record<CameraSetupStepId, string> = {
   distance: "Distance locked — perfect",
   height: "Angle looks good",
   light: "Lighting looks good",
-  background: "Background looks clear",
   check: "Hand locked — you’re ready",
 };
 
@@ -365,15 +357,6 @@ export function evaluateSetupFrame(params: {
         "Front light looks good — hold",
         Math.min(1, 0.55 + light.mean / 255)
       );
-    }
-    case "background": {
-      if (!background) return searching("Checking background…");
-      if (background.busy)
-        return adjust(
-          "Background is busy — face a plain wall",
-          Math.max(0.1, 1 - background.edgeVariance / 5000)
-        );
-      return good("Background looks plain — hold", 0.92);
     }
     case "check": {
       if (!hand) return searching("Raise one hand and hold…");

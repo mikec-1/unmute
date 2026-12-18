@@ -174,7 +174,6 @@ function SetupOverlay({
   const ringOffset =
     RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
   const lightMean = evaluation?.light?.mean;
-  const bgBusy = evaluation?.background?.busy;
 
   return (
     <div className="absolute inset-0 z-20">
@@ -282,17 +281,6 @@ function SetupOverlay({
                   }`}
                 >
                   Light {Math.round(lightMean)}
-                </span>
-              )}
-              {evaluation?.background && (
-                <span
-                  className={`px-2 py-0.5 text-[10px] font-medium ${
-                    bgBusy
-                      ? "bg-amber-400/20 text-amber-100"
-                      : "bg-white/10 text-white/70"
-                  }`}
-                >
-                  {bgBusy ? "Busy bg" : "Plain bg"}
                 </span>
               )}
               {face && !isHandCheck && (
@@ -770,7 +758,6 @@ export function SignCamera({
               setupSceneTickRef.current += 1;
               const needsScene =
                 setupStepIdRef.current === "light" ||
-                setupStepIdRef.current === "background" ||
                 setupSceneTickRef.current % 8 === 0;
               if (needsScene && video) {
                 setupSceneRef.current = sampleScene(video);

@@ -11,8 +11,7 @@ Source tip from Track A [`ASL.md`](https://github.com/mikec-1/unmute/blob/feat/t
 3. **Height** — Camera near eye level. Laptop lid angled so you look roughly straight into the lens (not steeply up or down).
 4. **Angle** — Face the camera square-on. Sit centered; avoid strong side profile.
 5. **Light** — Soft light from the **front** (window or lamp in front of you). Avoid a bright window or lamp **behind** you — backlight kills face/hand contrast.
-6. **Background** — Plain, flat wall or plane behind you. Busy shelves, moving people, and patterned curtains cause false triggers.
-7. **Hand check** — Final step only: raise one hand so sign recognition can lock.
+6. **Hand check** — Raise one hand so sign recognition can lock.
 
 ## Why this matters
 
