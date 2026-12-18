@@ -129,13 +129,18 @@ export function AslComposer({video, active, onWord}: {
   const glass = "border border-white/20 bg-black/30";
   const open = showTrainer || armed !== null;
   const armedTakes = armed === null ? 0 : taught[armed]?.length ?? 0;
+  const trained = allPhrases(shared, taught).filter(p => (taught[p]?.length ?? 0) + (shared[p]?.length ?? 0) >= MIN_TAKES);
+  // Tracking problems must stay visible, so an old notice only shows while the engine is idle.
+  const line = status === "ready" || status === "retry" || status === "off"
+    ? notice || (status === "ready" && trained.length ? `Trained signs: ${trained.join(", ")}. Sign one, then lower your hands.` : messages[status])
+    : messages[status];
   return (
-    <div className="grid gap-1.5 text-xs text-white">
+    <div className="relative text-xs text-white">
       <div className="flex flex-wrap items-center gap-1.5">
-        <p role="status" className="min-w-0 flex-1 truncate text-white/70">
+        <p role="status" className="min-w-0 flex-1 text-white/80">
           {armed
             ? `Recording “${armed}”: take ${armedTakes} saved. Sign it, lower your hands, repeat. Press Done to finish.`
-            : notice || messages[status]}
+            : line}
         </p>
         {words.map(word => (
           <button type="button" key={word} className={`${glass} border-white px-2 py-1 font-semibold hover:bg-white/10`}
@@ -148,7 +153,8 @@ export function AslComposer({video, active, onWord}: {
         </button>
       </div>
       {open && (
-        <>
+        // Opens upwards over the camera picture: below the button there is no room on the screen.
+        <div className="absolute inset-x-0 bottom-full z-30 mb-2 grid gap-1.5 border border-white/30 bg-black/90 p-2">
           <div className="flex gap-1.5">
             <input aria-label="New word or phrase to teach" placeholder="Type a new word or phrase, then press Record"
               value={armed ?? newWord} maxLength={40} disabled={armed !== null}
@@ -199,7 +205,7 @@ export function AslComposer({video, active, onWord}: {
               onChange={e => setSigner(e.target.value)} />
             <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

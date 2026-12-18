@@ -1344,7 +1344,7 @@ export function SignCamera({
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-8rem)]">
+      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-19rem)]">
         <video
           ref={videoRef}
           playsInline

@@ -94,7 +94,7 @@ export function mapMediaPipeToGestureKey(
   if (landmarks && landmarks.length >= 21) {
     const fingers = countExtendedFingers(landmarks, handedness);
     if (fingers === 1 && categoryName === "Pointing_Up") return "Fingers_1";
-    if (fingers === 2 && categoryName === "Victory") return "Victory";
+    // Two raised fingers are always "2". They used to flip between "2" and Victory ("Thanks").
     if (fingers === 1) return "Fingers_1";
     if (fingers === 2) return "Fingers_2";
     if (fingers === 3) return "Fingers_3";
@@ -102,9 +102,8 @@ export function mapMediaPipeToGestureKey(
     if (fingers === 5) return "Fingers_5";
   }
 
-  if (categoryName === "Pointing_Up" || categoryName === "Victory") {
-    return categoryName;
-  }
+  if (categoryName === "Victory") return "Fingers_2";
+  if (categoryName === "Pointing_Up") return categoryName;
 
   return null;
 }
