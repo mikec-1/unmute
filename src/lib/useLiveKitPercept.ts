@@ -30,8 +30,19 @@ export interface PerceptEventPayload {
     | "status"
     | "error"
     | "callee_joined"
-    | "callee_left";
+    | "callee_left"
+    | "reply_options"
+    | "interpreted"
+    | "stopped"
+    | "info_request";
   tool?: string;
+  /** reply_options: replies the user can pick. */
+  options?: string[];
+  fields?: string[];
+  /** interpreted: the signs and the sentence spoken for them, and who wrote it (grok or percept). */
+  signs?: string[];
+  text?: string;
+  by?: string;
   result?: Record<string, unknown>;
   message?: string;
   identity?: string;
@@ -443,6 +454,7 @@ export function useLiveKitPercept({
     disconnect,
     sendSign,
     sendWhisper,
+    sendControl: publishControl,
     sendReceptionistText,
     sendMode,
     toggleMic,
