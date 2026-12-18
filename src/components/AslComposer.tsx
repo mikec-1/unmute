@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { startSignEngine } from "@/lib/signEngine";
 import { MIN_TAKES, matchPercent, matchSign } from "@/lib/signMatcher";
 
@@ -29,7 +30,9 @@ const allPhrases = (shared: Taught, own: Taught) =>
  * Recognises trained signs next to the shortcut gestures. A recognised phrase is handed to
  * `onWord`, which puts it in the message box. Nothing is sent from here.
  */
-export function AslComposer({video, active, connected, onWord, onSeen, onLive}: {
+export function AslComposer({video, active, connected, recordingRef, onWord, onSeen, onLive}: {
+  /** Set to true while takes are being recorded, so the camera sends nothing meanwhile. */
+  recordingRef?: MutableRefObject<boolean>;
   video: RefObject<HTMLVideoElement | null>;
   active: boolean;
   /** A call is running, so a recognised sign really reaches someone. */
@@ -126,6 +129,7 @@ export function AslComposer({video, active, connected, onWord, onSeen, onLive}: 
   const taughtRef = useRef(taught);
   const armedRef = useRef(armed);
   armedRef.current = armed;
+  if (recordingRef) recordingRef.current = armed !== null;
   function saveTaught(next: Taught) {
     taughtRef.current = next;
     setTaught(next);
@@ -193,13 +197,20 @@ export function AslComposer({video, active, connected, onWord, onSeen, onLive}: 
   return (
     <div className="relative text-xs text-white">
       <button type="button" aria-expanded={open}
-        className="inline-flex items-center border border-white/20 px-2 py-1 font-medium text-white/70 transition hover:text-white aria-expanded:border-white aria-expanded:bg-white aria-expanded:text-[var(--booth)]"
+        className="inline-flex min-w-[6.5rem] items-center justify-center border border-white/20 px-2 py-1 font-medium text-white/70 transition hover:text-white aria-expanded:border-white aria-expanded:bg-white aria-expanded:text-[var(--booth)]"
         onClick={() => { if (armed) void finish(); setShowTrainer(armed ? false : !open); }}>
         {open ? "Close" : "Teach a sign"}
       </button>
+      <AnimatePresence>
       {open && (
         // Drops down from the header button, over the top of the camera picture.
-        <div className="absolute right-0 top-full z-30 mt-2 grid w-[min(34rem,80vw)] gap-1.5 border border-white/30 bg-black/90 p-2">
+        <motion.div
+          initial={{ opacity: 0, y: -6, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -6, scale: 0.98 }}
+          transition={{ duration: 0.2, ease: [0.32, 0.72, 0, 1] }}
+          style={{ transformOrigin: "top right" }}
+          className="apple-glass-bar absolute right-0 top-full z-30 mt-2 grid w-[min(34rem,80vw)] gap-1.5 p-3">
           <p role="status" className="text-white/80">
             {armed
               ? `Recording “${armed}”: take ${armedTakes} saved. Sign it, lower your hands, repeat. Press Done to finish.`
@@ -219,7 +230,7 @@ export function AslComposer({video, active, connected, onWord, onSeen, onLive}: 
             {allPhrases(shared, taught).map(phrase => {
               const count = shared[phrase]?.length ?? 0; // takes in data/signs, the only ones used
               return (
-                <span key={phrase} className="flex">
+                <span key={phrase} className="flex gap-1">
                   <button type="button" aria-pressed={armed === phrase} title={`Record more takes of “${phrase}”`}
                     className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-red-600/70`}
                     onClick={() => {
@@ -231,7 +242,7 @@ export function AslComposer({video, active, connected, onWord, onSeen, onLive}: 
                   </button>
                   {(taught[phrase] || count > 0) && (
                     <button type="button" aria-label={`Reset ${phrase}`} title={`Delete your own takes of “${phrase}”, also from your file in data/signs`}
-                      className={`${glass} border-l-0 px-2 py-1 hover:bg-red-600/70`}
+                      className={`${glass} px-2 py-1 hover:bg-red-600/70`}
                       onClick={async () => {
                         const next = {...taughtRef.current};
                         delete next[phrase];
@@ -260,8 +271,9 @@ export function AslComposer({video, active, connected, onWord, onSeen, onLive}: 
             <button type="button" className={`${glass} px-2 py-1`} onClick={() => void getLatest()}>Get latest signs</button>
             <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }

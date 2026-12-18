@@ -1,19 +1,24 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root {
   color-scheme: light;
   /* Silver / black / white */
-  --canvas: #e6e6e8;
-  --panel: #f5f5f6;
-  --ink: #0a0a0a;
-  --ink-muted: #6e6e73;
-  --hairline: rgba(10, 10, 10, 0.12);
+  --canvas: #f2f2f7;
+  --panel: #ffffff;
+  --ink: #1d1d1f;
+  /* 5.0:1 on the grey segmented track, 6.0:1 on white. */
+  --ink-muted: #636366;
+  --hairline: rgba(60, 60, 67, 0.16);
+  /* White text on this blue is 4.7:1. */
+  --accent: #0071e3;
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);
   --booth: #050505;
   --booth-lift: #121214;
   --tally: #c8c8cc;
@@ -31,7 +36,8 @@ body {
 }
 
 .font-display {
-  font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.022em;
 }
 
 .tabular-nums {
@@ -73,4 +79,150 @@ body {
 
 .studio-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(10, 10, 10, 0.35);
+}
+
+/* ---------- Apple look ----------
+   One place for shape, colour and motion. These rules sit outside Tailwind's layers,
+   so they win over the utility classes in the components without touching them. */
+
+.apple-pane {
+  border-radius: 22px;
+  box-shadow: 0 0 0 1px var(--hairline), 0 8px 28px rgba(0, 0, 0, 0.08);
+}
+
+header {
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: saturate(1.8) blur(20px);
+  backdrop-filter: saturate(1.8) blur(20px);
+}
+
+/* Capsule buttons with a press state. */
+button {
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    transform 0.28s var(--spring),
+    background-color 0.2s var(--ease),
+    color 0.2s var(--ease),
+    border-color 0.2s var(--ease),
+    opacity 0.2s var(--ease),
+    box-shadow 0.2s var(--ease),
+    filter 0.2s var(--ease);
+}
+button:disabled {
+  cursor: default;
+}
+button:not(:disabled):active {
+  transform: scale(0.96);
+  filter: brightness(0.92);
+  transition-duration: 90ms;
+}
+button:not([role="tab"])[class*="bg-[var(--ink)]"] {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+button:not([role="tab"])[class*="bg-[var(--ink)]"]:not(:disabled):hover {
+  opacity: 1;
+  background-color: #0077ed;
+  border-color: #0077ed;
+}
+:is(button, a, input, textarea, select, [role="tab"]):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+/* Segmented control: grey track, white selected segment. */
+[role="tablist"] {
+  /* One stacking context for the whole control, so the sliding segment stays under every label. */
+  isolation: isolate;
+  border-radius: 10px;
+  padding: 2px;
+  background: rgba(118, 118, 128, 0.14);
+}
+[role="tablist"] button {
+  border-radius: 8px;
+}
+[role="tablist"] button {
+  position: relative;
+}
+[role="tablist"] button:not(:disabled):active {
+  transform: none;
+}
+[role="tablist"] button[aria-selected="true"] {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--ink);
+}
+/* The sliding white segment (a motion/react shared layout element). */
+.tab-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+/* Floating glass bar over the camera: recognised sign on the left, match ring on the right. */
+.apple-glass-bar {
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(28, 28, 30, 0.62);
+  -webkit-backdrop-filter: saturate(1.6) blur(24px);
+  backdrop-filter: saturate(1.6) blur(24px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .apple-glass-bar {
+    background: #1c1c1e;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Fields and bordered cards. */
+input,
+textarea,
+select {
+  border-radius: 11px;
+  transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+:is(input, textarea, select):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:is(div, section, form, aside, li, article, span, p)[class~="border"] {
+  border-radius: 16px;
+}
+
+/* New cards and panels ease in. Elements animated by motion/react carry a style attribute and are left alone. */
+:is(div, section, form, aside, li, article)[class~="border"]:not([style]),
+.apple-pane {
+  transition: opacity 0.4s var(--spring), transform 0.4s var(--spring);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  input,
+  textarea,
+  select,
+  .apple-pane,
+  [class~="border"] {
+    transition: none;
+  }
+  button:not(:disabled):active {
+    transform: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  header {
+    background: var(--panel);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
