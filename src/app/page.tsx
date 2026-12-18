@@ -913,6 +913,7 @@ export default function HomePage() {
             onChangeGoal={setGoal}
             onStartLiveCall={() => void startLiveCall()}
             onStartDemoCall={() => void startDemoCall()}
+            onSendUserMessage={(text) => void handleUserWhisper(text)}
             onSendReceptionistLine={(text) => {
               if (percept.status === "connecting") return;
               if (percept.status === "connected") {
