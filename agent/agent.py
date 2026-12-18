@@ -243,9 +243,15 @@ async def entrypoint(ctx: JobContext) -> None:
 
     assistant = UnmuteAssistant(room=ctx.room, instructions=instructions)
 
+    listen_raw = meta.get("listenIdentity")
+    listen_identity = str(listen_raw).strip() if listen_raw else None
+    if not listen_identity:
+        listen_identity = None
+
     session = AgentSession(
         llm=mazed.realtime.RealtimeModel(
             voice=os.getenv("MAZED_VOICE", "derek"),
+            participant_identity=listen_identity,
             keyterms=[
                 "Unmute",
                 "Ordination Dr. Huber",
