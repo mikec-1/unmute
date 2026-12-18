@@ -33,9 +33,9 @@ Each person edits only their own folder, so two people never conflict.
 
 ## More words
 
-The five phrases are the `PHRASES` list at the top of
-`src/components/AslComposer.tsx`. Add a word there on `toggle-tracking`, then
-record and export it like the others.
+Type the word in the **new word** box on the training screen and press
+**Add word**. Record and export it like the others. A word with takes in this
+folder shows up for everyone who pulls.
 
 ## What is in a file
 

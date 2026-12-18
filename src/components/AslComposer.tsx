@@ -22,6 +22,9 @@ const PHRASES = ["Hi", "Thank you", "How are you", "I am good", "Goodbye"];
 const MAX_TAKES = 10; // room for two signers
 const STORE = "unmute.signs.v1";
 type Taught = Record<string, number[][]>;
+/** The five starting phrases plus every word added on this laptop or found in the shared takes. */
+const allPhrases = (shared: Taught, own: Taught) =>
+  [...new Set([...PHRASES, ...Object.keys(shared), ...Object.keys(own)])];
 
 export function AslComposer({video, active, connected, busy, send}: {
   video: RefObject<HTMLVideoElement | null>;
@@ -51,8 +54,19 @@ export function AslComposer({video, active, connected, busy, send}: {
       .catch(() => { /* no shared takes: own takes still work */ });
   }, []);
   /** Own takes plus the shared ones, per phrase. */
-  const everyTake = (own: Taught): Taught => Object.fromEntries(PHRASES.map(p =>
+  const everyTake = (own: Taught): Taught => Object.fromEntries(allPhrases(sharedRef.current, own).map(p =>
     [p, [...(sharedRef.current[p] ?? []), ...(own[p] ?? [])]]));
+  const [newWord, setNewWord] = useState("");
+  /** A new word gets a button at once and recording starts for it. */
+  function addWord() {
+    const word = newWord.trim().replace(/\s+/g, " ");
+    if (!word) return setNotice("Type the new word or phrase first.");
+    const known = allPhrases(shared, taught).find(p => p.toLowerCase() === word.toLowerCase());
+    if (!known) saveTaught({...taughtRef.current, [word]: []});
+    setNewWord("");
+    setArmed(known ?? word);
+    setNotice(known ? `“${known}” is already there. Recording it now.` : `Added “${word}”. Sign it ${MIN_TAKES} times.`);
+  }
   function exportTakes() {
     const name = signer.trim().toLowerCase();
     if (!/^[a-z0-9-]{1,30}$/.test(name)) return setNotice("Type your name first: letters, digits or dashes.");
@@ -102,7 +116,7 @@ export function AslComposer({video, active, connected, busy, send}: {
       const found = matchSign(sample, everyTake(taughtRef.current));
       if (!found) {
         setStatus("retry");
-        setNotice(`Teach a phrase first: open Teach signs and record ${MIN_TAKES} takes.`);
+        setNotice(`Teach a phrase first: press a phrase below and record ${MIN_TAKES} takes.`);
         return;
       }
       setStatus(found.sure ? "choose" : "retry");
@@ -163,7 +177,7 @@ export function AslComposer({video, active, connected, busy, send}: {
       {/* pl-12 keeps the first button clear of Next's dev badge in the bottom-left corner. */}
       <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs" role="group" aria-label="Teach signs">
         <span>Teach ({MIN_TAKES} takes each):</span>
-        {PHRASES.map(phrase => {
+        {allPhrases(shared, taught).map(phrase => {
           const own = taught[phrase]?.length ?? 0;
           const count = own + (shared[phrase]?.length ?? 0);
           return (
@@ -173,15 +187,15 @@ export function AslComposer({video, active, connected, busy, send}: {
                 onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
                 {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
               </button>
-              {own > 0 && (
-                <button type="button" aria-label={`Reset ${phrase}`} title={`Delete all takes of “${phrase}”`}
+              {taught[phrase] && (
+                <button type="button" aria-label={`Reset ${phrase}`} title={`Delete your takes of “${phrase}”`}
                   className={`${glass} border-l-0 px-2 py-1 hover:bg-red-600/70`}
                   onClick={() => {
                     const next = {...taughtRef.current};
                     delete next[phrase];
                     saveTaught(next);
                     if (armed === phrase) setArmed(null);
-                    setNotice(`Takes for “${phrase}” deleted. Record it again.`);
+                    setNotice(`Your takes for “${phrase}” are deleted.`);
                   }}>×</button>
               )}
             </span>
@@ -197,6 +211,10 @@ export function AslComposer({video, active, connected, busy, send}: {
           onClick={() => setPoints(!points)}>
           Tracking points {points ? "on" : "off"}
         </button>
+        <input aria-label="New word or phrase to teach" placeholder="new word" value={newWord} maxLength={40}
+          className={`${glass} w-32 px-2 py-1 text-white placeholder:text-white/70`}
+          onChange={e => setNewWord(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addWord(); }} />
+        <button type="button" className={`${glass} px-2 py-1`} onClick={addWord}>Add word</button>
         <input aria-label="Your name for the export file" placeholder="your name" value={signer} maxLength={30}
           className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/70`}
           onChange={e => setSigner(e.target.value)} />
