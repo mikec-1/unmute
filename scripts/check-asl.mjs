@@ -70,7 +70,21 @@ try {
   assert.equal(await btn('Send to agent').isDisabled(),true);
   await btn('Stop Cam').click();
   assert.equal(await draft.inputValue(),'Hello, can we talk tomorrow?');
+  // Teach "Hi" from three replayed takes, then the same sign must come back as "Hi".
+  await page.getByText('Teach signs').click();
+  for (const label of ['Hi 0/3','Hi 1/3','Hi 2/3']) {
+    await btn(label).click();
+    await btn('Start Cam').click();
+    await page.getByText(/Saved take/).waitFor();
+    await btn('Stop Cam').click();
+  }
+  await btn('Hi ✓').waitFor();
+  await btn('Start Cam').click();
+  await btn('Hi').click();
+  assert.match(await draft.inputValue(),/ Hi$/);
+  await btn('Stop Cam').click();
   assert.deepEqual(posts,[]);
+  console.log('PASS: three taught takes → "Hi" suggested and added to the draft.');
   console.log('PASS: replay → hello → review → edit. No automatic send. Disconnected send disabled.');
 } finally {
   await browser?.close();

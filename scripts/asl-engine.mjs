@@ -2,9 +2,20 @@
 import { ModelClient } from './src/ml/model-client';
 import { TrackerClient } from './src/ml/tracker-client';
 import { Recognizer } from './src/ml/recognizer';
+import { matchGesture } from './src/ml/prototypes';
+
+let teach; // upstream thresholds for taught signs, set once the model has loaded
+
+/** Nearest taught sign for an embedding. gestures: [{id, name, takes: number[][]}], used once they have 3 takes. */
+export function match(embedding, gestures) {
+  const m = matchGesture(embedding, gestures, teach);
+  return m.kind === 'empty' ? null
+    : {name: m.gesture.name, similarity: m.similarity, sure: m.kind === 'match'};
+}
 
 export async function start(video, report, signal, vocab = []) {
   const {client, labels, meta} = await ModelClient.load();
+  teach = meta.teach;
   if (vocab.length) {
     const missing = vocab.filter(sign => !labels.some(l => l.sign === sign));
     if (missing.length) throw new Error('Unknown ASL signs: ' + missing.join(', '));
@@ -25,9 +36,11 @@ export async function start(video, report, signal, vocab = []) {
       if (event.type === 'signing') return report('signing');
       if (event.type === 'discarded') return report('retry');
       if (event.type !== 'result') return;
-      const { decision, partial } = event.result;
-      if (partial || decision.kind !== 'sign') return report('retry');
-      report('choose', decision.top.map(guess => labels[guess.index].label));
+      const { decision, partial, inference } = event.result;
+      if (partial) return report('retry');
+      // The embedding goes out even when the model is unsure: taught signs match on it.
+      const words = decision.kind === 'sign' ? decision.top.map(guess => labels[guess.index].label) : [];
+      report(words.length ? 'choose' : 'retry', words, inference.embedding);
     });
     signal.addEventListener('abort', () => {recognizer.reset(); dispose();}, {once:true});
     report('ready');
