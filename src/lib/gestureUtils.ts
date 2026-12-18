@@ -203,3 +203,77 @@ export function detectWaveMotion(
 
   return normDx >= 0.34 && reversalsX >= 1;
 }
+
+export type AttentionReason =
+  | "looking"
+  | "no_face"
+  | "too_far"
+  | "turned_away"
+  | "looking_down";
+
+export interface AttentionEvaluation {
+  attentive: boolean;
+  reason: AttentionReason;
+  yaw: number;
+  pitch: number;
+}
+
+export function evaluateAttention(params: {
+  face: { centerX: number; centerY: number; height: number } | null;
+  keypoints?: Array<{ x: number; y: number }> | null;
+  neutralYaw?: number;
+  neutralPitch?: number;
+}): AttentionEvaluation {
+  const { face, keypoints, neutralYaw, neutralPitch } = params;
+  if (!face) {
+    return { attentive: false, reason: "no_face", yaw: 0, pitch: 0.5 };
+  }
+  if (face.height < 0.12) {
+    return { attentive: false, reason: "too_far", yaw: 0, pitch: 0.5 };
+  }
+  if (!keypoints || keypoints.length < 4) {
+    const centered = face.centerX >= 0.12 && face.centerX <= 0.88;
+    return {
+      attentive: centered,
+      reason: centered ? "looking" : "turned_away",
+      yaw: 0,
+      pitch: 0.5,
+    };
+  }
+
+  const rightEye = keypoints[0];
+  const leftEye = keypoints[1];
+  const nose = keypoints[2];
+  const mouth = keypoints[3];
+
+  const eyeMidX = (rightEye.x + leftEye.x) / 2;
+  const eyeMidY = (rightEye.y + leftEye.y) / 2;
+  const eyeDist = Math.hypot(leftEye.x - rightEye.x, leftEye.y - rightEye.y);
+  if (eyeDist < 0.015) {
+    return { attentive: false, reason: "turned_away", yaw: 1, pitch: 0.5 };
+  }
+
+  const yaw = (nose.x - eyeMidX) / eyeDist;
+  const eyeToMouthY = mouth.y - eyeMidY;
+  if (eyeToMouthY <= 0.01) {
+    return { attentive: false, reason: "looking_down", yaw, pitch: 1 };
+  }
+
+  const pitch = (nose.y - eyeMidY) / eyeToMouthY;
+  const baseYaw = neutralYaw ?? 0;
+  const basePitch = neutralPitch ?? 0.5;
+
+  if (Math.abs(yaw - baseYaw) > 0.36) {
+    return { attentive: false, reason: "turned_away", yaw, pitch };
+  }
+  if (
+    pitch > 0.72 ||
+    pitch - basePitch > 0.19 ||
+    pitch < 0.2 ||
+    basePitch - pitch > 0.24
+  ) {
+    return { attentive: false, reason: "looking_down", yaw, pitch };
+  }
+
+  return { attentive: true, reason: "looking", yaw, pitch };
+}

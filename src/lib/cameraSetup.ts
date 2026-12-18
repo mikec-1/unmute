@@ -10,6 +10,8 @@ export interface CameraCalibrationProfile {
   faceCenterX: number;
   faceCenterY: number;
   faceHeight: number;
+  neutralYaw?: number;
+  neutralPitch?: number;
   handBox: { x0: number; x1: number; y0: number; y1: number };
   handSpan: number;
   lightMean: number;
