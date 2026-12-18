@@ -963,18 +963,87 @@ export function SignCamera({
         if (cancelled) return;
         const video = videoRef.current;
         const recognizer = recognizerRef.current;
+        const isSetup = setupActiveRef.current;
+        const needsRecognizer = isSetup || SHORTCUTS_ENABLED;
+        const needsAttentionOnly =
+          mode === "call" &&
+          !isSetup &&
+          !SHORTCUTS_ENABLED &&
+          attentionGateOnRef.current &&
+          Boolean(faceDetectorRef.current);
 
         if (
           video &&
-          recognizer &&
           video.readyState >= 2 &&
-          (setupActive || SHORTCUTS_ENABLED)
+          (needsRecognizer || needsAttentionOnly) &&
+          (!needsRecognizer || Boolean(recognizer))
         ) {
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
             const now = performance.now();
+            const activeCalibration = calibrationRef.current;
+
+            if (!needsRecognizer) {
+              frameCountRef.current += 1;
+              const faceDetector = faceDetectorRef.current;
+              if (
+                faceDetector &&
+                (frameCountRef.current === 1 || frameCountRef.current % 2 === 0)
+              ) {
+                try {
+                  const faceRes = withSilencedTfliteInfo(() =>
+                    faceDetector.detectForVideo(video, now)
+                  );
+                  const det = faceRes.detections[0];
+                  const box = det?.boundingBox;
+                  const face = box
+                    ? faceFromBoundingBox(box, video.videoWidth, video.videoHeight)
+                    : null;
+
+                  const att = evaluateAttention({
+                    face,
+                    keypoints: det?.keypoints,
+                    neutralYaw: activeCalibration?.neutralYaw,
+                    neutralPitch: activeCalibration?.neutralPitch,
+                  });
+                  const at = attentionTimingRef.current;
+                  if (att.attentive) {
+                    at.lastAttentiveAt = now;
+                    if (at.firstAttentiveAt === 0) at.firstAttentiveAt = now;
+                    if (
+                      !at.locked &&
+                      now - at.firstAttentiveAt >= ATTENTION_REGAIN_MS
+                    ) {
+                      at.locked = true;
+                      at.reason = "looking";
+                      setAttentionLocked(true);
+                      setAttentionReason("looking");
+                    }
+                  } else {
+                    at.firstAttentiveAt = 0;
+                    if (
+                      at.locked &&
+                      now - at.lastAttentiveAt >= ATTENTION_LOST_MS
+                    ) {
+                      at.locked = false;
+                      at.reason = att.reason;
+                      setAttentionLocked(false);
+                      setAttentionReason(att.reason);
+                    } else if (!at.locked && at.reason !== att.reason) {
+                      at.reason = att.reason;
+                      setAttentionReason(att.reason);
+                    }
+                  }
+                } catch {
+                  // ignore occasional face detector frame glitch
+                }
+              }
+              rafRef.current = requestAnimationFrame(detectLoop);
+              return;
+            }
+
             const res = withSilencedTfliteInfo(() =>
-              recognizer.recognizeForVideo(video, now)
+              recognizer!.recognizeForVideo(video, now)
             );
             const topGesture = res.gestures?.[0]?.[0];
             const landmarks = res.landmarks?.[0];
@@ -982,7 +1051,6 @@ export function SignCamera({
               res.handednesses?.[0]?.[0]?.categoryName === "Left"
                 ? "Left"
                 : "Right";
-            const activeCalibration = calibrationRef.current;
             const confThreshold = activeCalibration?.adaptedConfidence ?? 0.45;
 
             let detected = mapMediaPipeToGestureKey(
@@ -993,7 +1061,7 @@ export function SignCamera({
               handedness
             );
 
-            if (setupActiveRef.current) {
+            if (isSetup) {
               setupSceneTickRef.current += 1;
               const needsScene =
                 setupStepIdRef.current === "light" ||
@@ -1444,12 +1512,34 @@ export function SignCamera({
               video={videoRef}
               active={cameraOn}
               onSeen={(label, detail) => {
+                if (
+                  attentionGateOnRef.current &&
+                  faceDetectorRef.current &&
+                  !attentionTimingRef.current.locked &&
+                  !/\b(saved|take)\b/i.test(detail)
+                ) {
+                  return;
+                }
                 const id = Date.now();
                 setSignSeen({ label, detail, id });
                 // Same 2.4 s as the "Relayed" toast on main.
                 setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
               }}
               onWord={(word) => {
+                if (
+                  attentionGateOnRef.current &&
+                  faceDetectorRef.current &&
+                  !attentionTimingRef.current.locked
+                ) {
+                  const id = Date.now();
+                  setSignSeen({
+                    label: "Paused · Look at camera",
+                    detail: `Ignored "${word}" while looking away`,
+                    id,
+                  });
+                  setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
+                  return;
+                }
                 // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
                 if (
                   /^(hi|goodbye)$/i.test(word) &&
@@ -1629,7 +1719,6 @@ export function SignCamera({
 
           {cameraOn &&
             !setupActive &&
-            SHORTCUTS_ENABLED &&
             mode === "call" &&
             attentionGateOn &&
             modelStatus === "ready" && (
