@@ -434,9 +434,9 @@ export default function HomePage() {
     await commitSign(ev);
   };
 
-  const handleUserWhisper = async (text: string) => {
+  const handleUserWhisper = async (text: string, fromASL = false) => {
     if (percept.status === "connected") {
-      await percept.sendWhisper(text);
+      if (!(await percept.sendWhisper(text))) return false;
       setSession((prev) => ({
         ...prev,
         messages: [
@@ -450,12 +450,14 @@ export default function HomePage() {
           },
         ],
       }));
-      return;
+      return true;
     }
+    if (fromASL) return false;
     await dispatchAgent({
       inputType: "text",
       payload: text,
     });
+    return true;
   };
 
   const startPerceptSession = useCallback(async () => {
@@ -669,6 +671,8 @@ export default function HomePage() {
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
         <div className="flex min-h-[72vh] flex-col border-b border-[var(--hairline)] lg:col-span-9 lg:min-h-0 lg:border-b-0 lg:border-r lg:overflow-hidden">
           <SignCamera
+            connected={percept.status === "connected"}
+            onAslMessage={(phrase) => handleUserWhisper(phrase, true)}
             mode={mode}
             customSigns={customSigns}
             onUpdateCustomSigns={setCustomSigns}
