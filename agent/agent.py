@@ -58,8 +58,9 @@ RULES:
 2. Keep spoken replies crisp, natural, and short—like a real phone call.
 3. Call lookup_business and check_calendar proactively at the start or whenever a date/time is mentioned.
 4. If the other person proposes times (e.g., 2 PM or 5 PM), IMMEDIATELY call check_calendar and tell them if a slot conflicts, or pause briefly for {user_name}'s live sign signal.
-5. When a [LIVE USER SIGNAL] arrives in your context (e.g. Thumb_Up, Fingers_5, Victory, or a typed whisper), immediately act on it: speak the natural response AND call book_calendar_event + send_confirmation_email once a free slot is confirmed.
-6. Never claim an appointment is booked unless book_calendar_event succeeded. English only."""
+5. Whenever times, conflicts, or next actions appear, also call update_user_coaching with a short on-screen warning for {user_name} and suggested_signs from: Thumb_Up, Thumb_Down, Open_Palm, Fingers_5, Victory (e.g. conflict → ["Fingers_5","Thumb_Up","Thumb_Down"]).
+6. When a [LIVE USER SIGNAL] arrives in your context (e.g. Thumb_Up, Fingers_5, Victory, or a typed whisper), immediately act on it: speak the natural response AND call book_calendar_event + send_confirmation_email once a free slot is confirmed.
+7. Never claim an appointment is booked unless book_calendar_event succeeded. English only."""
 
 
 async def call_next_tool(
@@ -181,6 +182,34 @@ class UnmuteAssistant(Agent):
         )
         return json.dumps(result)
 
+    @function_tool
+    async def update_user_coaching(
+        self,
+        guidance: str,
+        suggested_signs: list[str],
+        tone: str = "neutral",
+    ) -> str:
+        """Push live on-screen coaching to the deaf/non-verbal user (conflict warnings, next-sign hints).
+
+        Call this whenever the receptionist offers times, a calendar conflict appears, or the user
+        should hold a specific sign next. Keep guidance short and actionable.
+
+        Args:
+            guidance: Short banner text for the user, e.g. "2 PM conflicts — hold 5 for 5 PM".
+            suggested_signs: Gesture keys to highlight, e.g. ["Fingers_5", "Thumb_Up", "Thumb_Down"].
+            tone: Visual tone hint: "neutral", "warning", or "success".
+        """
+        result = await call_next_tool(
+            self._room,
+            "update_user_coaching",
+            {
+                "guidance": guidance,
+                "suggestedSigns": suggested_signs,
+                "tone": tone,
+            },
+        )
+        return json.dumps(result)
+
 
 server = AgentServer()
 
@@ -269,6 +298,23 @@ async def entrypoint(ctx: JobContext) -> None:
             await assistant.update_chat_ctx(chat_ctx)
             await session.generate_reply(
                 instructions=f"Incorporate {user_name}'s instruction naturally: {whisper}"
+            )
+        elif msg_type == "receptionist_text":
+            text = str(payload.get("text") or "").strip()
+            if not text:
+                return
+            chat_ctx = assistant.chat_ctx.copy()
+            chat_ctx.add_message(
+                role="system",
+                content=f'[RECEPTIONIST SAID] "{text}"',
+            )
+            await assistant.update_chat_ctx(chat_ctx)
+            await session.generate_reply(
+                instructions=(
+                    f'React to the receptionist saying: "{text}". '
+                    "If they offered times, call check_calendar and update_user_coaching "
+                    "with conflict guidance and suggested signs for the user."
+                )
             )
         elif msg_type == "mode":
             next_mode = str(payload.get("mode") or "call")
