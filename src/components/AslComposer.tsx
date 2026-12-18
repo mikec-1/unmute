@@ -52,14 +52,26 @@ export function AslComposer({video, active, onWord, onSeen}: {
   const [shared, setShared] = useState<Taught>({});
   const sharedRef = useRef(shared);
   const [signer, setSigner] = useState("");
+  const loadShared = () => fetch("/api/signs").then(r => r.json())
+    .then((all: Taught) => { sharedRef.current = all; setShared(all); })
+    .catch(() => { /* no shared takes: nothing is recognised until they load */ });
   useEffect(() => {
     setSigner(localStorage.getItem(STORE + ".name") ?? "");
-    fetch("/api/signs").then(r => r.json()).then((all: Taught) => { sharedRef.current = all; setShared(all); })
-      .catch(() => { /* no shared takes: own takes still work */ });
+    void loadShared();
   }, []);
-  /** Own takes plus the shared ones, per phrase. */
-  const everyTake = (own: Taught): Taught => Object.fromEntries(allPhrases(sharedRef.current, own).map(p =>
-    [p, [...(sharedRef.current[p] ?? []), ...(own[p] ?? [])]]));
+  /** Writes this browser's takes into data/signs/<name>, where the recogniser reads them. */
+  async function publish(phrase: string) {
+    const name = signer.trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,30}$/.test(name)) return setNotice(`Type your name below, then press Save to branch folder. “${phrase}” is not used yet.`);
+    localStorage.setItem(STORE + ".name", name);
+    const sent = await fetch("/api/signs", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({name, takes: taughtRef.current}),
+    }).catch(() => null);
+    if (!sent?.ok) return setNotice("Could not save into data/signs. Use Export my takes and commit the file.");
+    await loadShared();
+    setNotice(`Saved to data/signs/${name}. Commit that folder to share it.`);
+  }
   const [newWord, setNewWord] = useState("");
   /** A new word gets a button at once and recording starts for it. */
   function addWord() {
@@ -116,7 +128,8 @@ export function AslComposer({video, active, onWord, onSeen}: {
         setStatus("ready");
         return;
       }
-      const found = matchSign(sample, everyTake(taughtRef.current));
+      // Only the takes in data/signs count. Takes that exist only in this browser are not used.
+      const found = matchSign(sample, sharedRef.current);
       // No phrase has enough takes yet: stay quiet, the shortcut gestures still work.
       if (!found) { setStatus("ready"); return; }
       // A sure match is handed over at once and the camera relays it. An unsure one is only shown.
@@ -134,7 +147,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
   const glass = "border border-white/20 bg-black/30";
   const open = showTrainer || armed !== null;
   const armedTakes = armed === null ? 0 : taught[armed]?.length ?? 0;
-  const trained = allPhrases(shared, taught).filter(p => (taught[p]?.length ?? 0) + (shared[p]?.length ?? 0) >= MIN_TAKES);
+  const trained = Object.keys(shared).filter(p => shared[p].length >= MIN_TAKES);
   // Tracking problems must stay visible, so an old notice only shows while the engine is idle.
   const line = status === "ready" || status === "retry" || status === "off"
     ? notice || (status === "ready" && trained.length ? `Trained signs: ${trained.join(", ")}. Sign one, then lower your hands.` : messages[status])
@@ -163,15 +176,14 @@ export function AslComposer({video, active, onWord, onSeen}: {
               ? <button type="button" className={`${glass} px-3 font-semibold hover:bg-white/10`} onClick={addWord}>Record</button>
               : <button type="button" className="border border-white bg-red-600/80 px-3 font-semibold"
                   onClick={() => {
-                    setNotice(armedTakes + (shared[armed]?.length ?? 0) < MIN_TAKES
-                      ? `“${armed}” has ${armedTakes} of ${MIN_TAKES} takes. Record more before it can be recognised.`
-                      : `“${armed}” is in the phrase list.`);
+                    if (armedTakes) void publish(armed);
+                    else setNotice(`No takes recorded for “${armed}”.`);
                     setArmed(null);
                   }}>Done</button>}
           </div>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Teach signs">
             {allPhrases(shared, taught).map(phrase => {
-              const count = (taught[phrase]?.length ?? 0) + (shared[phrase]?.length ?? 0);
+              const count = shared[phrase]?.length ?? 0; // takes in data/signs, the only ones used
               return (
                 <span key={phrase} className="flex">
                   <button type="button" aria-pressed={armed === phrase} title={`Record more takes of “${phrase}”`}
@@ -202,6 +214,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
             <input aria-label="Your name for the export file" placeholder="your name" value={signer} maxLength={30}
               className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/50`}
               onChange={e => setSigner(e.target.value)} />
+            <button type="button" className={`${glass} px-2 py-1`} onClick={() => void publish("It")}>Save to branch folder</button>
             <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
           </div>
         </div>

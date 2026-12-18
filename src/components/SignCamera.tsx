@@ -1283,7 +1283,8 @@ export function SignCamera({
               onSeen={(label, detail) => {
                 const id = Date.now();
                 setSignSeen({ label, detail, id });
-                setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2500);
+                // Same 2.4 s as the "Relayed" toast on main.
+                setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
               }}
               onWord={(word) => {
                 // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
