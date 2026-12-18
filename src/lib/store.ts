@@ -44,7 +44,11 @@ export function getSessionState(): SessionState {
 export function resetSessionState(overrides?: Partial<Pick<SessionState, "activeMode" | "activeGoal" | "targetBusiness" | "userName" | "userEmail">>): SessionState {
   const fresh = createFreshState();
   if (overrides) {
-    Object.assign(fresh, overrides);
+    if (overrides.activeMode !== undefined) fresh.activeMode = overrides.activeMode;
+    if (overrides.activeGoal !== undefined) fresh.activeGoal = overrides.activeGoal;
+    if (overrides.targetBusiness !== undefined) fresh.targetBusiness = overrides.targetBusiness;
+    if (overrides.userName !== undefined) fresh.userName = overrides.userName;
+    if (overrides.userEmail !== undefined) fresh.userEmail = overrides.userEmail;
   }
   globalForStore.__signRelayState = fresh;
   return fresh;
