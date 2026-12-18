@@ -54,7 +54,6 @@ import {
   stdDev,
   type HeadSample,
 } from "@/lib/headMotion";
-import { SURE_PERCENT } from "@/lib/signMatcher";
 import type {
   AppMode,
   CustomSignMap,
@@ -1465,7 +1464,8 @@ export function SignCamera({
 
   // The bar only appears for a match good enough to send (or a recorded take, percent -1).
   // No sign or a low match shows nothing over the camera.
-  const goodEnough = (percent: number) => percent < 0 || percent >= SURE_PERCENT;
+  // Shown from 60% so trained signs are visible; only a sure match (about 80%) is sent.
+  const goodEnough = (percent: number) => percent < 0 || percent >= 60;
   const confidence =
     mode === "call" && cameraOn && !setupActive
       ? liveMatch && goodEnough(liveMatch.percent)

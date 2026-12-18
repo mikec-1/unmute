@@ -117,11 +117,11 @@ button:not(:disabled):active {
   filter: brightness(0.92);
   transition-duration: 90ms;
 }
-button[class*="bg-[var(--ink)]"] {
+button:not([role="tab"])[class*="bg-[var(--ink)]"] {
   background-color: var(--accent);
   border-color: var(--accent);
 }
-button[class*="bg-[var(--ink)]"]:not(:disabled):hover {
+button:not([role="tab"])[class*="bg-[var(--ink)]"]:not(:disabled):hover {
   opacity: 1;
   background-color: #0077ed;
   border-color: #0077ed;
