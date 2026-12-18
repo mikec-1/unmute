@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
@@ -7,6 +8,7 @@ import {
   CheckCircle2,
   Download,
   Mail,
+  X,
 } from "lucide-react";
 import type {
   CalendarEvent,
@@ -15,6 +17,8 @@ import type {
 } from "@/lib/types";
 
 interface AgentTracePanelProps {
+  open: boolean;
+  onClose: () => void;
   toolTraces: ToolTraceItem[];
   calendar: CalendarEvent[];
   emails: EmailArtifact[];
@@ -49,214 +53,241 @@ function downloadIcs(ev: CalendarEvent) {
 }
 
 export function AgentTracePanel({
+  open,
+  onClose,
   toolTraces,
   calendar,
   emails,
 }: AgentTracePanelProps) {
+  const [tab, setTab] = useState<"schedule" | "mail" | "activity">("schedule");
+
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-      className="flex flex-col gap-5 rounded-3xl border border-stone-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_32px_-16px_rgba(20,20,19,0.1)]"
-    >
-      {/* 1. Live Schedule */}
-      <div>
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Calendar className="h-4 w-4 text-[#141413]" />
-            <h2 className="text-sm font-semibold tracking-tight text-[#141413]">
-              Live Schedule
-            </h2>
-          </div>
-          <span className="tabular-nums rounded-full bg-[#F3F1EC] px-2 py-0.5 font-mono text-[10px] font-medium text-[#63615C]">
-            {calendar.length} slots
-          </span>
-        </div>
+    <AnimatePresence>
+      {open && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={onClose}
+            className="fixed inset-0 z-40 bg-black/15 backdrop-blur-[2px]"
+          />
 
-        <div className="studio-scroll max-h-56 space-y-2 overflow-y-auto pr-0.5">
-          <AnimatePresence initial={false}>
-            {calendar.map((ev) => (
-              <motion.div
-                key={ev.id}
-                layout
-                initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className={`flex items-start justify-between gap-2.5 rounded-2xl border p-3 transition-colors ${
-                  ev.bookedByAgent
-                    ? "border-emerald-200 bg-emerald-50/75"
-                    : "border-stone-200/70 bg-[#FAF9F6]"
-                }`}
+          {/* Slide-Over Studio Drawer */}
+          <motion.aside
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "spring", stiffness: 360, damping: 36 }}
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-stone-200 bg-white shadow-2xl"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-stone-200/80 px-5 py-4">
+              <div>
+                <h2 className="text-sm font-semibold tracking-tight text-[#111110]">
+                  Schedule &amp; Activity
+                </h2>
+                <p className="text-xs text-[#6B6963]">
+                  Calendar slots, confirmation mail, and agent tool calls
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close drawer"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 text-[#6B6963] transition hover:bg-stone-100 hover:text-[#111110]"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    {ev.bookedByAgent ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    ) : (
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-stone-400" />
-                    )}
-                    <p className="truncate text-xs font-semibold text-[#141413]">
-                      {ev.title}
-                    </p>
-                  </div>
-                  <p className="tabular-nums mt-1 font-mono text-[11px] text-[#63615C]">
-                    {ev.date} · {ev.startTime}–{ev.endTime}
-                  </p>
-                  {ev.location && (
-                    <p className="mt-0.5 truncate text-[11px] text-[#63615C]">
-                      {ev.location}
-                    </p>
-                  )}
-                  {ev.bookedByAgent && (
-                    <span className="mt-1.5 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                      Booked by Unmute
-                    </span>
-                  )}
-                </div>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
+            {/* Tabs */}
+            <div className="border-b border-stone-200/70 px-5 py-2.5">
+              <div className="grid grid-cols-3 rounded-xl bg-[#F3F1EC] p-1">
                 <button
                   type="button"
-                  onClick={() => downloadIcs(ev)}
-                  title="Download .ics calendar invite"
-                  className="shrink-0 rounded-xl border border-stone-200 bg-white p-2 text-[#63615C] transition hover:border-stone-300 hover:text-[#141413]"
+                  onClick={() => setTab("schedule")}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
+                    tab === "schedule"
+                      ? "bg-white text-[#111110] shadow-2xs"
+                      : "text-[#6B6963] hover:text-[#111110]"
+                  }`}
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>Schedule ({calendar.length})</span>
                 </button>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </div>
-      </div>
-
-      <hr className="border-stone-200/70" />
-
-      {/* 2. Confirmation Mail */}
-      <div>
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Mail className="h-4 w-4 text-[#141413]" />
-            <h2 className="text-sm font-semibold tracking-tight text-[#141413]">
-              Confirmation Mail
-            </h2>
-          </div>
-          {emails.length > 0 && (
-            <span className="tabular-nums rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
-              {emails.length}
-            </span>
-          )}
-        </div>
-
-        <div className="studio-scroll max-h-40 space-y-2 overflow-y-auto pr-0.5">
-          {emails.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] px-3 py-3 text-xs text-[#63615C]">
-              Confirmation email appears here automatically once a slot is
-              booked.
-            </p>
-          ) : (
-            <AnimatePresence initial={false}>
-              {emails.map((em) => (
-                <motion.div
-                  key={em.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="rounded-2xl border border-stone-200/80 bg-[#FAF9F6] p-3"
+                <button
+                  type="button"
+                  onClick={() => setTab("mail")}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
+                    tab === "mail"
+                      ? "bg-white text-[#111110] shadow-2xs"
+                      : "text-[#6B6963] hover:text-[#111110]"
+                  }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#141413]">
-                      {em.subject}
-                    </p>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        em.provider === "resend" && em.status === "sent"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : "bg-stone-200/80 text-[#63615C]"
-                      }`}
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>Mail ({emails.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("activity")}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
+                    tab === "activity"
+                      ? "bg-white text-[#111110] shadow-2xs"
+                      : "text-[#6B6963] hover:text-[#111110]"
+                  }`}
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  <span>Tools ({toolTraces.length})</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Body */}
+            <div className="studio-scroll flex-1 space-y-3 overflow-y-auto p-5">
+              {tab === "schedule" &&
+                calendar.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className={`flex items-start justify-between gap-3 rounded-2xl border p-4 ${
+                      ev.bookedByAgent
+                        ? "border-emerald-200 bg-[#F3FBF6]"
+                        : "border-stone-200/80 bg-[#FAF9F6]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        {ev.bookedByAgent ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+                        ) : (
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-stone-400" />
+                        )}
+                        <p className="text-xs font-semibold text-[#111110]">
+                          {ev.title}
+                        </p>
+                      </div>
+                      <p className="tabular-nums mt-1 font-mono text-xs text-[#6B6963]">
+                        {ev.date} · {ev.startTime}–{ev.endTime}
+                      </p>
+                      {ev.location && (
+                        <p className="mt-1 text-xs text-[#6B6963]">
+                          {ev.location}
+                        </p>
+                      )}
+                      {ev.notes && (
+                        <p className="mt-1 text-[11px] text-[#6B6963]">
+                          {ev.notes}
+                        </p>
+                      )}
+                      {ev.bookedByAgent && (
+                        <span className="mt-2 inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                          Booked by Unmute
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => downloadIcs(ev)}
+                      title="Download .ics calendar invite"
+                      className="shrink-0 rounded-xl border border-stone-200 bg-white p-2 text-[#6B6963] transition hover:border-stone-300 hover:text-[#111110]"
                     >
-                      {em.provider === "resend" ? em.status : "Preview"}
-                    </span>
+                      <Download className="h-4 w-4" />
+                    </button>
                   </div>
-                  <p className="mt-0.5 font-mono text-[10px] text-[#63615C]">
-                    To: {em.to}
+                ))}
+
+              {tab === "mail" &&
+                (emails.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] p-4 text-xs text-[#6B6963]">
+                    No confirmation emails yet. Once an appointment is booked,
+                    Unmute sends a summary automatically.
                   </p>
-                  <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-[11px] leading-relaxed text-[#63615C]">
-                    {em.body}
+                ) : (
+                  emails.map((em) => (
+                    <div
+                      key={em.id}
+                      className="rounded-2xl border border-stone-200/80 bg-[#FAF9F6] p-4"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-[#111110]">
+                          {em.subject}
+                        </p>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            em.provider === "resend" && em.status === "sent"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "border border-stone-200 bg-white text-[#6B6963]"
+                          }`}
+                        >
+                          {em.provider === "resend" ? em.status : "Preview"}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-[#6B6963]">
+                        To: {em.to}
+                      </p>
+                      <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-[#111110]">
+                        {em.body}
+                      </p>
+                    </div>
+                  ))
+                ))}
+
+              {tab === "activity" &&
+                (toolTraces.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] p-4 text-xs text-[#6B6963]">
+                    No tool calls recorded yet.
                   </p>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          )}
-        </div>
-      </div>
-
-      <hr className="border-stone-200/70" />
-
-      {/* 3. Autonomous Tool Activity */}
-      <div>
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-[#141413]" />
-            <h2 className="text-sm font-semibold tracking-tight text-[#141413]">
-              Agent Activity
-            </h2>
-          </div>
-          <span className="tabular-nums rounded-full bg-[#F3F1EC] px-2 py-0.5 font-mono text-[10px] font-medium text-[#63615C]">
-            {toolTraces.length} {toolTraces.length === 1 ? "call" : "calls"}
-          </span>
-        </div>
-
-        <div className="studio-scroll max-h-52 space-y-2 overflow-y-auto pr-0.5">
-          {toolTraces.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] px-3 py-3 text-xs text-[#63615C]">
-              Live tool executions (calendar checks, bookings, coaching cues)
-              stream here.
-            </p>
-          ) : (
-            [...toolTraces].reverse().map((trace) => (
-              <details
-                key={trace.id}
-                className="group rounded-2xl border border-stone-200/70 bg-[#FAF9F6] px-3 py-2 text-xs transition hover:border-stone-300"
-              >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        trace.status === "success"
-                          ? "bg-emerald-500"
-                          : "bg-rose-500"
-                      }`}
-                    />
-                    <code className="truncate font-mono text-[11px] font-medium text-[#141413]">
-                      {trace.toolName}
-                    </code>
-                  </span>
-                  <span className="tabular-nums shrink-0 font-mono text-[10px] text-[#63615C]">
-                    {trace.durationMs}ms
-                  </span>
-                </summary>
-                <div className="mt-2.5 space-y-2 border-t border-stone-200/70 pt-2">
-                  <div>
-                    <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#63615C]">
-                      Args
-                    </p>
-                    <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/70 bg-white p-2 font-mono text-[10px] text-[#141413]">
-                      {JSON.stringify(trace.args, null, 2)}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#63615C]">
-                      Result
-                    </p>
-                    <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/70 bg-white p-2 font-mono text-[10px] text-[#141413]">
-                      {JSON.stringify(trace.result, null, 2)}
-                    </pre>
-                  </div>
-                </div>
-              </details>
-            ))
-          )}
-        </div>
-      </div>
-    </motion.section>
+                ) : (
+                  [...toolTraces].reverse().map((trace) => (
+                    <details
+                      key={trace.id}
+                      className="rounded-2xl border border-stone-200/80 bg-[#FAF9F6] p-3.5 text-xs"
+                    >
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              trace.status === "success"
+                                ? "bg-emerald-500"
+                                : "bg-rose-500"
+                            }`}
+                          />
+                          <code className="font-mono text-xs font-medium text-[#111110]">
+                            {trace.toolName}
+                          </code>
+                        </span>
+                        <span className="tabular-nums font-mono text-[11px] text-[#6B6963]">
+                          {trace.durationMs}ms
+                        </span>
+                      </summary>
+                      <div className="mt-3 space-y-2 border-t border-stone-200/80 pt-2.5">
+                        <div>
+                          <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#6B6963]">
+                            Arguments
+                          </p>
+                          <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/80 bg-white p-2.5 font-mono text-[11px] text-[#111110]">
+                            {JSON.stringify(trace.args, null, 2)}
+                          </pre>
+                        </div>
+                        <div>
+                          <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#6B6963]">
+                            Result
+                          </p>
+                          <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/80 bg-white p-2.5 font-mono text-[11px] text-[#111110]">
+                            {JSON.stringify(trace.result, null, 2)}
+                          </pre>
+                        </div>
+                      </div>
+                    </details>
+                  ))
+                ))}
+            </div>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>
   );
 }
