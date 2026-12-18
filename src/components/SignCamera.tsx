@@ -426,25 +426,18 @@ export function SignCamera({
     RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
 
   return (
-    <aside className="flex h-full flex-col bg-[var(--booth)] text-white">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
-        <div className="min-w-0">
-          <p className="font-display text-sm font-semibold tracking-tight">
-            Camera
-          </p>
-          <p className="truncate text-xs text-white/55">
-            {mode === "vision"
-              ? "Show a document or object to the lens"
-              : "Hold a sign, or use the keys below"}
-          </p>
-        </div>
+    <aside className="relative flex h-full min-h-0 flex-col bg-[var(--booth)] text-white">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-1.5">
+        <p className="font-display text-sm font-semibold tracking-tight">
+          Unmute
+        </p>
 
         <div className="flex items-center gap-1.5">
           {mode === "call" && (
             <button
               type="button"
               onClick={() => setShowCustomEditor((v) => !v)}
-              className={`inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 border px-2 py-1 text-xs font-medium transition ${
                 showCustomEditor
                   ? "border-white bg-white text-[var(--booth)]"
                   : "border-white/20 text-white/70 hover:text-white"
@@ -458,7 +451,7 @@ export function SignCamera({
           <button
             type="button"
             onClick={cameraOn ? stopCamera : startCamera}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition ${
               cameraOn
                 ? "border border-white/20 text-white hover:bg-white/10"
                 : "bg-white text-[var(--booth)] hover:bg-white/90"
@@ -479,7 +472,7 @@ export function SignCamera({
         </div>
       </div>
 
-      <div className="relative min-h-[280px] flex-1 overflow-hidden bg-black">
+      <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
         <video
           ref={videoRef}
           playsInline
@@ -493,7 +486,7 @@ export function SignCamera({
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
             <Camera className="mb-3 h-8 w-8 text-white/35" strokeWidth={1.5} />
             <p className="max-w-[28ch] text-sm text-white/55">
-              Start the camera for signing, or use the fallback keys.
+              Start the camera for signing, or use the keys below.
             </p>
           </div>
         )}
@@ -544,10 +537,10 @@ export function SignCamera({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
-              className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+              className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
             >
               <div className="min-w-0">
-                <p className="font-display truncate text-lg font-semibold tracking-tight">
+                <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
                   {CLEAN_LABELS[liveGesture]}
                 </p>
                 <p className="truncate text-xs text-white/60">
@@ -585,42 +578,78 @@ export function SignCamera({
             </motion.div>
           )}
         </AnimatePresence>
+
+        <AnimatePresence>
+          {showCustomEditor && mode === "call" && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              transition={{ duration: 0.16 }}
+              className="absolute inset-x-3 bottom-3 z-20 max-h-[40%] overflow-hidden border border-white/15 bg-black/90 shadow-lg"
+            >
+              <div className="studio-scroll max-h-full space-y-2 overflow-y-auto p-3">
+                <p className="text-[11px] text-white/55">
+                  Map each key to what Unmute should say
+                </p>
+                {(Object.keys(CLEAN_LABELS) as GestureKey[]).map((key) => (
+                  <div key={key} className="flex items-center gap-2">
+                    <span className="w-20 shrink-0 truncate text-[11px] font-medium text-white/80">
+                      {CLEAN_LABELS[key]}
+                    </span>
+                    <input
+                      type="text"
+                      value={customSigns[key]}
+                      onChange={(e) =>
+                        handleCustomSignChange({
+                          ...customSigns,
+                          [key]: e.target.value,
+                        })
+                      }
+                      className="w-full border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white focus:border-white/40 focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {errorMsg && (
-        <p className="border-t border-amber-500/30 bg-amber-500/15 px-4 py-2 text-xs text-amber-100">
+        <p className="shrink-0 border-t border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-100">
           {errorMsg}
         </p>
       )}
 
-      <div className="shrink-0 space-y-3 border-t border-white/10 bg-[var(--booth)] px-4 py-3">
+      <div className="shrink-0 space-y-1.5 border-t border-white/10 bg-[var(--booth)] px-3 py-2">
         {mode === "vision" ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
             {perceptCameraShared && (
-              <p className="border border-[var(--live)]/40 bg-[var(--live)]/10 px-3 py-2 text-xs text-emerald-100">
-                Percept-1 can see this camera. Hold up a card, or capture a snapshot.
+              <p className="shrink-0 text-[11px] text-emerald-200/90 sm:max-w-[14rem]">
+                Percept-1 sees this camera.
               </p>
             )}
-            <textarea
+            <input
+              type="text"
               value={visionPrompt}
               onChange={(e) => setVisionPrompt(e.target.value)}
-              rows={2}
-              className="w-full resize-none border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-white/35 focus:border-white/40 focus:outline-none"
+              className="min-w-0 flex-1 border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder:text-white/35 focus:border-white/40 focus:outline-none"
               placeholder="What should Unmute look for?"
             />
             <button
               type="button"
               disabled={busy}
               onClick={handleVisionCapture}
-              className="inline-flex w-full items-center justify-center gap-2 bg-white px-4 py-2.5 text-xs font-semibold text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-45"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 bg-white px-3 py-1.5 text-xs font-semibold text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-45"
             >
-              <Eye className="h-4 w-4" strokeWidth={1.75} />
-              {busy ? "Analyzing…" : "Analyze scene"}
+              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {busy ? "…" : "Analyze"}
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex gap-1">
               {INTENT_KEYS.map(({ key, label, Icon }) => {
                 const isSuggested = suggestedSigns.includes(key);
                 return (
@@ -630,21 +659,18 @@ export function SignCamera({
                     disabled={busy}
                     onClick={() => handleQuickButton(key)}
                     title={customSigns[key]}
-                    className={`flex items-center justify-center gap-1.5 border px-2 py-2.5 text-xs font-medium transition-colors disabled:opacity-45 ${
+                    className={`flex min-w-0 flex-[1.35] items-center justify-center gap-1 border px-1 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45 sm:text-xs ${
                       isSuggested
                         ? "border-white bg-white text-[var(--booth)]"
                         : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <Icon className="h-3 w-3 shrink-0" strokeWidth={2} />
                     <span className="truncate">{label}</span>
                   </button>
                 );
               })}
-            </div>
-
-            <div className="grid grid-cols-5 gap-1.5">
-              {NUMBER_KEYS.map(({ key, digit, sub }) => {
+              {NUMBER_KEYS.map(({ key, digit }) => {
                 const isSuggested = suggestedSigns.includes(key);
                 return (
                   <button
@@ -653,85 +679,40 @@ export function SignCamera({
                     disabled={busy}
                     onClick={() => handleQuickButton(key)}
                     title={customSigns[key]}
-                    className={`flex flex-col items-center justify-center border py-2 transition-colors disabled:opacity-45 ${
+                    className={`flex w-8 shrink-0 items-center justify-center border py-1.5 font-mono text-xs font-semibold transition-colors disabled:opacity-45 sm:w-9 ${
                       isSuggested
                         ? "border-white bg-white text-[var(--booth)]"
                         : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
                     }`}
                   >
-                    <span className="tabular-nums font-mono text-sm font-semibold leading-none">
-                      {digit}
-                    </span>
-                    <span
-                      className={`mt-1 text-[10px] leading-none ${
-                        isSuggested ? "text-[var(--booth)]/60" : "text-white/45"
-                      }`}
-                    >
-                      {sub}
-                    </span>
+                    {digit}
                   </button>
                 );
               })}
             </div>
 
-            <AnimatePresence>
-              {showCustomEditor && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="overflow-hidden"
-                >
-                  <div className="studio-scroll max-h-40 space-y-2 overflow-y-auto border border-white/15 bg-black/30 p-3">
-                    <p className="text-[11px] text-white/55">
-                      Map each key to what Unmute should say:
-                    </p>
-                    {(Object.keys(CLEAN_LABELS) as GestureKey[]).map((key) => (
-                      <div key={key} className="flex items-center gap-2">
-                        <span className="w-20 shrink-0 truncate text-[11px] font-medium text-white/80">
-                          {CLEAN_LABELS[key]}
-                        </span>
-                        <input
-                          type="text"
-                          value={customSigns[key]}
-                          onChange={(e) =>
-                            handleCustomSignChange({
-                              ...customSigns,
-                              [key]: e.target.value,
-                            })
-                          }
-                          className="w-full border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white focus:border-white/40 focus:outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <form
+              onSubmit={handleWhisperSubmit}
+              className="flex items-center gap-1.5 border border-white/15 bg-black/30 p-1 pl-2.5 focus-within:border-white/35"
+            >
+              <input
+                type="text"
+                value={whisperText}
+                onChange={(e) => setWhisperText(e.target.value)}
+                placeholder="Type a phrase…"
+                className="flex-1 bg-transparent text-xs text-white placeholder:text-white/35 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy || !whisperText.trim()}
+                aria-label="Relay phrase to call"
+                className="flex h-7 w-7 shrink-0 items-center justify-center bg-white text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-30"
+              >
+                <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </form>
           </div>
         )}
-
-        <form
-          onSubmit={handleWhisperSubmit}
-          className="flex items-center gap-2 border border-white/15 bg-black/30 p-1.5 pl-3 focus-within:border-white/35"
-        >
-          <input
-            type="text"
-            value={whisperText}
-            onChange={(e) => setWhisperText(e.target.value)}
-            placeholder="Type a phrase for Unmute to say…"
-            className="flex-1 bg-transparent text-xs text-white placeholder:text-white/35 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={busy || !whisperText.trim()}
-            aria-label="Relay phrase to call"
-            className="flex h-8 w-8 shrink-0 items-center justify-center bg-white text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-30"
-          >
-            <ArrowUp className="h-4 w-4" strokeWidth={2} />
-          </button>
-        </form>
       </div>
     </aside>
   );

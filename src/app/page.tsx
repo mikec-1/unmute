@@ -495,7 +495,7 @@ export default function HomePage() {
       )}
 
       <main className="grid flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
-        <div className="border-b border-[var(--hairline)] lg:col-span-8 lg:border-b-0 lg:border-r lg:overflow-hidden">
+        <div className="border-b border-[var(--hairline)] lg:col-span-9 lg:border-b-0 lg:border-r lg:overflow-hidden">
           <SignCamera
             mode={mode}
             customSigns={customSigns}
@@ -515,7 +515,7 @@ export default function HomePage() {
           />
         </div>
 
-        <div className="lg:col-span-4 lg:overflow-hidden">
+        <div className="lg:col-span-3 lg:overflow-hidden">
           <CallPanel
             targetBusiness={targetBusiness}
             goal={goal}
