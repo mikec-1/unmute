@@ -881,7 +881,8 @@ export function SignCamera({
         </div>
       )}
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-8rem)]">
+      {/* The ASL panel is taller than the shortcut keys, so the video gives up its minimum height. */}
+      <div className={`relative min-h-0 flex-1 overflow-hidden bg-black ${asl ? "" : "lg:min-h-[calc(100dvh-8rem)]"}`}>
         <video
           ref={videoRef}
           playsInline
