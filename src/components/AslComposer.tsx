@@ -7,7 +7,7 @@ import { MIN_TAKES, matchPercent, matchSign } from "@/lib/signMatcher";
 // Copyright (c) 2026 Unmute team. Written at Grok Build Hackathon Vienna on 18 December 2026.
 
 const messages = {
-  off: "Start the camera to use trained signs.",
+  off: "", // camera off: the row stays empty apart from the button
   loading: "Loading hand and body tracking…",
   ready: "Sign a trained phrase, then lower your hands.",
   signing: "Watching your sign…",
