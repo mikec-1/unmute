@@ -119,10 +119,10 @@ export function AslComposer({video, active, onWord, onSeen}: {
       const found = matchSign(sample, everyTake(taughtRef.current));
       // No phrase has enough takes yet: stay quiet, the shortcut gestures still work.
       if (!found) { setStatus("ready"); return; }
-      // A sure match goes straight into the message box, so signs build a sentence hands-free. Nothing is sent.
+      // A sure match is handed over at once and the camera relays it. An unsure one is only shown.
       if (found.sure) onWordRef.current(found.name);
       onSeenRef.current(found.name, found.sure
-        ? `Trained sign · ${matchPercent(found.distance)}% match`
+        ? `Sent · trained sign · ${matchPercent(found.distance)}% match`
         : `Unsure · ${matchPercent(found.distance)}% match · sign it again`);
       setStatus(found.sure ? "ready" : "retry");
       setNotice(`${found.sure ? "Added" : "Unsure, closest"}: “${found.name}”, ${matchPercent(found.distance)}% match`

@@ -1292,7 +1292,9 @@ export function SignCamera({
                   performance.now() - holdStateRef.current.lastFiredAt < 2500
                 )
                   return;
-                setWhisperText((prev) => `${prev.trimEnd()} ${word}`.trim());
+                // A confident trained sign is spoken at once, like a shortcut gesture.
+                setRelayedToast({ label: word, id: Date.now() });
+                onSendWhisper(word);
               }}
             />
           )}
@@ -1448,58 +1450,29 @@ export function SignCamera({
         </AnimatePresence>
 
         <AnimatePresence>
-          {(signSeen || whisperText) && mode === "call" && !setupActive && (
+          {signSeen && mode === "call" && !setupActive && (
             <motion.div
               key="sign-seen"
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
-              className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+              role="status"
+              className="absolute inset-x-0 bottom-11 z-20 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
             >
-              <div className="min-w-0" role="status">
-                {/* The recognised signs line up here as the message. It is spoken only after Send. */}
-                <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
-                  {whisperText || signSeen?.label}
-                </p>
-                <p className="truncate text-xs text-white/60">
-                  {signSeen
-                    ? `${whisperText && whisperText !== signSeen.label ? `${signSeen.label} · ` : ""}${signSeen.detail}`
-                    : "Ready to send"}
-                </p>
-              </div>
-              {whisperText && (
-                <div className="flex shrink-0 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setWhisperText("")}
-                    className="border border-white/30 px-3 py-2 text-sm font-medium text-white/80 hover:bg-white/10"
-                  >
-                    Clear
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setRelayedToast({ label: "Relayed phrase", id: Date.now() });
-                      onSendWhisper(whisperText.trim());
-                      setWhisperText("");
-                    }}
-                    className="bg-white px-4 py-2 text-sm font-semibold text-[var(--booth)] hover:bg-white/90 disabled:opacity-40"
-                  >
-                    Send
-                  </button>
-                </div>
-              )}
+              <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
+                {signSeen.label}
+              </p>
+              <p className="truncate text-xs text-white/60">{signSeen.detail}</p>
             </motion.div>
           )}
-          {liveGesture && !signSeen && !whisperText && mode === "call" && !setupActive && (
+          {liveGesture && !signSeen && mode === "call" && !setupActive && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
-              className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+              className="absolute inset-x-0 bottom-11 z-10 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
             >
               <div className="min-w-0">
                 <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
@@ -1576,6 +1549,20 @@ export function SignCamera({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Typed fallback: a see-through line on the picture. Enter sends it. */}
+        {mode === "call" && !setupActive && (
+          <form onSubmit={handleWhisperSubmit} className="absolute inset-x-0 bottom-0 z-10 px-3 py-2">
+            <input
+              type="text"
+              value={whisperText}
+              onChange={(e) => setWhisperText(e.target.value)}
+              aria-label="Type a message"
+              placeholder="Type a message and press Enter…"
+              className="w-full border-b border-white/25 bg-transparent px-1 py-1 text-sm text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)] placeholder:text-white/60 focus:border-white/70 focus:outline-none"
+            />
+          </form>
+        )}
       </div>
 
       {errorMsg && (
