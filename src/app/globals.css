@@ -2,18 +2,21 @@
 
 @theme inline {
   --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-serif: var(--font-serif), ui-serif, Georgia, serif;
-  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root {
   color-scheme: light;
-  --canvas: #ffffff;
-  --panel-left: #f7f6f3;
-  --recessed: #efede8;
-  --ink: #111110;
-  --ink-muted: #6b6963;
-  --hairline: rgba(20, 20, 19, 0.08);
+  --canvas: #f4f5f7;
+  --panel: #ffffff;
+  --ink: #12141a;
+  --ink-muted: #5c6370;
+  --hairline: rgba(18, 20, 26, 0.1);
+  --signal: #c47a12;
+  --live: #1f7a4c;
+  --danger: #b42318;
+  --booth: #0e1014;
 }
 
 html,
@@ -22,14 +25,17 @@ body {
   color: var(--ink);
 }
 
+.font-display {
+  font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Crisp thin studio scrollbars */
 .studio-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
 }
 
 .studio-scroll::-webkit-scrollbar-track {
@@ -37,10 +43,9 @@ body {
 }
 
 .studio-scroll::-webkit-scrollbar-thumb {
-  background: rgba(20, 20, 19, 0.14);
-  border-radius: 9999px;
+  background: rgba(18, 20, 26, 0.16);
 }
 
 .studio-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(20, 20, 19, 0.28);
+  background: rgba(18, 20, 26, 0.28);
 }

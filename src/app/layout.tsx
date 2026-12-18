@@ -1,37 +1,25 @@
 import type { Metadata } from "next";
-import {
-  Instrument_Serif,
-  JetBrains_Mono,
-  Plus_Jakarta_Sans,
-} from "next/font/google";
+import { IBM_Plex_Sans, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
+const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const ibmPlexSans = IBM_Plex_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const instrumentSerif = Instrument_Serif({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-serif",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-mono",
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  title: "Unmute — Voice & Sign Studio",
+  title: "Unmute",
   description:
-    "Silent real-time remote and autonomous voice proxy for live calls. Powered by Mazed Percept-1 and Grok.",
+    "Silent real-time remote and autonomous voice proxy for live calls.",
 };
 
 export default function RootLayout({
@@ -42,9 +30,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plusJakarta.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`}
+      className={`${spaceGrotesk.variable} ${ibmPlexSans.variable}`}
     >
-      <body className="min-h-screen bg-[#FAF9F6] font-sans text-[#141413] antialiased selection:bg-[#141413] selection:text-[#FAF9F6]">
+      <body className="min-h-screen bg-[var(--canvas)] font-sans text-[var(--ink)] antialiased selection:bg-[var(--ink)] selection:text-[var(--canvas)]">
         {children}
       </body>
     </html>
