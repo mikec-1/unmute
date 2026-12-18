@@ -1495,10 +1495,6 @@ export function SignCamera({
   return (
     <aside className="relative flex h-full min-h-[56vh] flex-col bg-[var(--booth)] text-white lg:min-h-0">
       <div
-        className={`h-1 shrink-0 ${cameraOn ? "bg-[var(--tally)]" : "bg-transparent"}`}
-        aria-hidden
-      />
-      <div
         className={`flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--booth-lift)] px-4 ${
           setupActive ? "py-1.5" : "py-2"
         }`}
