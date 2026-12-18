@@ -3,451 +3,451 @@
 import { useEffect, useRef, useState } from "react";
 
 /** MediaPipe-style 21-point hand in unit space (palm facing camera). */
-type Pose = Array<[number, number]>;
+type Pt = { x: number; y: number };
 
-const BONES: Array<[number, number]> = [
-  [0, 1],
-  [1, 2],
-  [2, 3],
-  [3, 4],
-  [0, 5],
-  [5, 6],
-  [6, 7],
-  [7, 8],
-  [0, 9],
-  [9, 10],
-  [10, 11],
-  [11, 12],
-  [0, 13],
-  [13, 14],
-  [14, 15],
-  [15, 16],
-  [0, 17],
-  [17, 18],
-  [18, 19],
-  [19, 20],
-  [5, 9],
-  [9, 13],
-  [13, 17],
+const OPEN: Pt[] = [
+  { x: 0.5, y: 0.88 },
+  { x: 0.42, y: 0.72 },
+  { x: 0.34, y: 0.58 },
+  { x: 0.28, y: 0.46 },
+  { x: 0.22, y: 0.36 },
+  { x: 0.46, y: 0.52 },
+  { x: 0.44, y: 0.36 },
+  { x: 0.43, y: 0.24 },
+  { x: 0.42, y: 0.14 },
+  { x: 0.54, y: 0.5 },
+  { x: 0.54, y: 0.32 },
+  { x: 0.54, y: 0.18 },
+  { x: 0.54, y: 0.08 },
+  { x: 0.62, y: 0.52 },
+  { x: 0.64, y: 0.36 },
+  { x: 0.65, y: 0.24 },
+  { x: 0.66, y: 0.14 },
+  { x: 0.7, y: 0.56 },
+  { x: 0.74, y: 0.44 },
+  { x: 0.76, y: 0.34 },
+  { x: 0.78, y: 0.26 },
 ];
 
-/** Palm triangulation for mannequin surface fill */
-const PALM_TRIS: Array<[number, number, number]> = [
-  [0, 5, 9],
-  [0, 9, 13],
-  [0, 13, 17],
-  [5, 9, 13],
-  [9, 13, 17],
-  [0, 1, 5],
-  [0, 17, 1],
+const CONFIRM: Pt[] = [
+  { x: 0.5, y: 0.88 },
+  { x: 0.4, y: 0.7 },
+  { x: 0.3, y: 0.55 },
+  { x: 0.24, y: 0.42 },
+  { x: 0.2, y: 0.32 },
+  { x: 0.46, y: 0.54 },
+  { x: 0.45, y: 0.42 },
+  { x: 0.44, y: 0.34 },
+  { x: 0.43, y: 0.28 },
+  { x: 0.54, y: 0.52 },
+  { x: 0.54, y: 0.4 },
+  { x: 0.54, y: 0.32 },
+  { x: 0.54, y: 0.26 },
+  { x: 0.62, y: 0.54 },
+  { x: 0.64, y: 0.42 },
+  { x: 0.65, y: 0.34 },
+  { x: 0.66, y: 0.28 },
+  { x: 0.7, y: 0.58 },
+  { x: 0.73, y: 0.48 },
+  { x: 0.75, y: 0.4 },
+  { x: 0.76, y: 0.34 },
 ];
 
-/** Approximate finger thickness at each bone (normalized) */
-const BONE_RADIUS: Record<string, number> = {
-  "0-1": 0.028,
-  "1-2": 0.024,
-  "2-3": 0.02,
-  "3-4": 0.016,
-  "0-5": 0.032,
-  "5-6": 0.022,
-  "6-7": 0.018,
-  "7-8": 0.014,
-  "0-9": 0.034,
-  "9-10": 0.022,
-  "10-11": 0.018,
-  "11-12": 0.014,
-  "0-13": 0.032,
-  "13-14": 0.02,
-  "14-15": 0.016,
-  "15-16": 0.013,
-  "0-17": 0.028,
-  "17-18": 0.018,
-  "18-19": 0.015,
-  "19-20": 0.012,
-  "5-9": 0.03,
-  "9-13": 0.03,
-  "13-17": 0.028,
-};
-
-const TIPS = [4, 8, 12, 16, 20];
-const KNUCKLES = [2, 3, 6, 7, 10, 11, 14, 15, 18, 19];
-
-/** Open palm — mannequin rest */
-const OPEN: Pose = [
-  [0.5, 0.88],
-  [0.38, 0.8],
-  [0.3, 0.68],
-  [0.24, 0.56],
-  [0.2, 0.44],
-  [0.42, 0.62],
-  [0.4, 0.48],
-  [0.39, 0.34],
-  [0.38, 0.22],
-  [0.5, 0.6],
-  [0.5, 0.44],
-  [0.5, 0.3],
-  [0.5, 0.16],
-  [0.58, 0.62],
-  [0.6, 0.48],
-  [0.61, 0.34],
-  [0.62, 0.22],
-  [0.66, 0.66],
-  [0.7, 0.54],
-  [0.73, 0.44],
-  [0.76, 0.34],
+const VICTORY: Pt[] = [
+  { x: 0.5, y: 0.88 },
+  { x: 0.42, y: 0.72 },
+  { x: 0.34, y: 0.58 },
+  { x: 0.28, y: 0.48 },
+  { x: 0.24, y: 0.4 },
+  { x: 0.44, y: 0.5 },
+  { x: 0.4, y: 0.32 },
+  { x: 0.37, y: 0.18 },
+  { x: 0.34, y: 0.08 },
+  { x: 0.56, y: 0.5 },
+  { x: 0.58, y: 0.32 },
+  { x: 0.6, y: 0.18 },
+  { x: 0.62, y: 0.08 },
+  { x: 0.64, y: 0.54 },
+  { x: 0.66, y: 0.46 },
+  { x: 0.67, y: 0.4 },
+  { x: 0.68, y: 0.36 },
+  { x: 0.72, y: 0.58 },
+  { x: 0.74, y: 0.52 },
+  { x: 0.75, y: 0.48 },
+  { x: 0.76, y: 0.44 },
 ];
 
-/** Closed fist */
-const FIST: Pose = [
-  [0.5, 0.86],
-  [0.4, 0.78],
-  [0.34, 0.68],
-  [0.36, 0.58],
-  [0.42, 0.52],
-  [0.44, 0.64],
-  [0.46, 0.54],
-  [0.48, 0.5],
-  [0.5, 0.52],
-  [0.5, 0.62],
-  [0.5, 0.52],
-  [0.5, 0.48],
-  [0.5, 0.5],
-  [0.56, 0.64],
-  [0.54, 0.54],
-  [0.52, 0.5],
-  [0.5, 0.52],
-  [0.62, 0.68],
-  [0.58, 0.58],
-  [0.54, 0.54],
-  [0.5, 0.54],
+const POINT: Pt[] = [
+  { x: 0.5, y: 0.88 },
+  { x: 0.42, y: 0.72 },
+  { x: 0.34, y: 0.6 },
+  { x: 0.28, y: 0.5 },
+  { x: 0.24, y: 0.42 },
+  { x: 0.48, y: 0.5 },
+  { x: 0.48, y: 0.32 },
+  { x: 0.48, y: 0.18 },
+  { x: 0.48, y: 0.06 },
+  { x: 0.56, y: 0.52 },
+  { x: 0.58, y: 0.44 },
+  { x: 0.59, y: 0.38 },
+  { x: 0.6, y: 0.34 },
+  { x: 0.64, y: 0.56 },
+  { x: 0.66, y: 0.5 },
+  { x: 0.67, y: 0.46 },
+  { x: 0.68, y: 0.42 },
+  { x: 0.72, y: 0.6 },
+  { x: 0.74, y: 0.56 },
+  { x: 0.75, y: 0.52 },
+  { x: 0.76, y: 0.48 },
 ];
 
-/** Thumb up (Confirm) */
-const THUMB_UP: Pose = [
-  [0.52, 0.86],
-  [0.46, 0.72],
-  [0.44, 0.56],
-  [0.44, 0.4],
-  [0.44, 0.26],
-  [0.5, 0.66],
-  [0.54, 0.58],
-  [0.56, 0.54],
-  [0.58, 0.52],
-  [0.56, 0.68],
-  [0.6, 0.6],
-  [0.62, 0.56],
-  [0.64, 0.54],
-  [0.6, 0.72],
-  [0.64, 0.64],
-  [0.66, 0.6],
-  [0.68, 0.58],
-  [0.64, 0.78],
-  [0.68, 0.7],
-  [0.7, 0.66],
-  [0.72, 0.64],
+const FIST: Pt[] = [
+  { x: 0.5, y: 0.86 },
+  { x: 0.38, y: 0.7 },
+  { x: 0.3, y: 0.58 },
+  { x: 0.28, y: 0.5 },
+  { x: 0.32, y: 0.46 },
+  { x: 0.46, y: 0.56 },
+  { x: 0.46, y: 0.48 },
+  { x: 0.46, y: 0.42 },
+  { x: 0.46, y: 0.38 },
+  { x: 0.54, y: 0.56 },
+  { x: 0.54, y: 0.48 },
+  { x: 0.54, y: 0.42 },
+  { x: 0.54, y: 0.38 },
+  { x: 0.62, y: 0.58 },
+  { x: 0.62, y: 0.5 },
+  { x: 0.62, y: 0.44 },
+  { x: 0.62, y: 0.4 },
+  { x: 0.7, y: 0.62 },
+  { x: 0.7, y: 0.56 },
+  { x: 0.7, y: 0.52 },
+  { x: 0.7, y: 0.48 },
 ];
 
-/** Victory / peace */
-const VICTORY: Pose = [
-  [0.5, 0.88],
-  [0.4, 0.8],
-  [0.34, 0.7],
-  [0.32, 0.6],
-  [0.34, 0.52],
-  [0.42, 0.62],
-  [0.38, 0.46],
-  [0.34, 0.3],
-  [0.32, 0.16],
-  [0.5, 0.6],
-  [0.52, 0.44],
-  [0.54, 0.28],
-  [0.56, 0.14],
-  [0.58, 0.64],
-  [0.6, 0.56],
-  [0.6, 0.52],
-  [0.58, 0.5],
-  [0.66, 0.68],
-  [0.68, 0.6],
-  [0.68, 0.56],
-  [0.66, 0.54],
+const FIVE: Pt[] = [
+  { x: 0.5, y: 0.9 },
+  { x: 0.38, y: 0.7 },
+  { x: 0.28, y: 0.54 },
+  { x: 0.2, y: 0.4 },
+  { x: 0.14, y: 0.28 },
+  { x: 0.42, y: 0.48 },
+  { x: 0.38, y: 0.3 },
+  { x: 0.36, y: 0.16 },
+  { x: 0.34, y: 0.04 },
+  { x: 0.52, y: 0.46 },
+  { x: 0.52, y: 0.26 },
+  { x: 0.52, y: 0.12 },
+  { x: 0.52, y: 0.0 },
+  { x: 0.62, y: 0.48 },
+  { x: 0.66, y: 0.3 },
+  { x: 0.68, y: 0.16 },
+  { x: 0.7, y: 0.04 },
+  { x: 0.72, y: 0.54 },
+  { x: 0.78, y: 0.4 },
+  { x: 0.82, y: 0.28 },
+  { x: 0.86, y: 0.18 },
 ];
 
-/** Pointing up */
-const POINT: Pose = [
-  [0.5, 0.88],
-  [0.4, 0.8],
-  [0.34, 0.7],
-  [0.36, 0.62],
-  [0.42, 0.58],
-  [0.44, 0.62],
-  [0.44, 0.46],
-  [0.44, 0.3],
-  [0.44, 0.14],
-  [0.52, 0.62],
-  [0.54, 0.54],
-  [0.54, 0.5],
-  [0.52, 0.48],
-  [0.58, 0.64],
-  [0.6, 0.56],
-  [0.6, 0.52],
-  [0.58, 0.5],
-  [0.64, 0.68],
-  [0.66, 0.6],
-  [0.66, 0.56],
-  [0.64, 0.54],
-];
+const POSES = [OPEN, CONFIRM, VICTORY, POINT, FIST, FIVE] as const;
+const POSE_HOLD_MS = 900;
+const POSE_BLEND_MS = 700;
+const CYCLE_MS = POSE_HOLD_MS + POSE_BLEND_MS;
 
-/** Flat / open_palm “5” */
-const FIVE: Pose = OPEN.map(([x, y]) => [x + (x - 0.5) * 0.08, y] as [number, number]);
+const FINGER_CHAINS = [
+  [1, 2, 3, 4],
+  [5, 6, 7, 8],
+  [9, 10, 11, 12],
+  [13, 14, 15, 16],
+  [17, 18, 19, 20],
+] as const;
 
-const POSES: Array<{ name: string; pose: Pose }> = [
-  { name: "Open", pose: OPEN },
-  { name: "Confirm", pose: THUMB_UP },
-  { name: "Victory", pose: VICTORY },
-  { name: "Point", pose: POINT },
-  { name: "Fist", pose: FIST },
-  { name: "Five", pose: FIVE },
-];
+const FINGER_RADII = [
+  [0.055, 0.048, 0.04, 0.034],
+  [0.048, 0.042, 0.036, 0.03],
+  [0.05, 0.044, 0.038, 0.032],
+  [0.046, 0.04, 0.034, 0.028],
+  [0.042, 0.036, 0.03, 0.026],
+] as const;
 
-interface Particle {
-  /** offset along bone perpendicular (or joint radial x) */
-  ox: number;
-  oy: number;
-  jz: number;
-  along: number;
+type Dust = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
   size: number;
-  phase: number;
-  kind: "joint" | "bone" | "palm" | "ring" | "nail" | "code" | "hatch";
-  glyph?: string;
-  /** encoded third index for palm triangles / rings */
-  jz2?: number;
-  alpha?: number;
-}
-
-const CODE_GLYPHS = "01<>[]{};:/\\|#+*=·¤°";
+};
 
 function lerp(a: number, b: number, t: number) {
   return a + (b - a) * t;
 }
 
-function easeInOut(t: number) {
-  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+function smoothstep(t: number) {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
 }
 
-function mixPose(a: Pose, b: Pose, t: number): Pose {
-  const e = easeInOut(t);
-  return a.map((p, i) => [lerp(p[0], b[i][0], e), lerp(p[1], b[i][1], e)]);
+function blendPose(a: readonly Pt[], b: readonly Pt[], t: number): Pt[] {
+  const s = smoothstep(t);
+  return a.map((p, i) => ({
+    x: lerp(p.x, b[i].x, s),
+    y: lerp(p.y, b[i].y, s),
+  }));
 }
 
-function boneKey(a: number, b: number) {
-  return `${a}-${b}`;
+function toScreen(p: Pt, cx: number, cy: number, scale: number): Pt {
+  return { x: cx + (p.x - 0.5) * scale, y: cy + (p.y - 0.5) * scale };
 }
 
-function encodeBone(a: number, b: number) {
-  return a + b * 100;
+function mid(a: Pt, b: Pt): Pt {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
-function decodeBone(jz: number): [number, number] {
-  return [jz % 100, Math.floor(jz / 100)];
+/** Filled stadium (capsule) between two points. */
+function fillCapsule(
+  ctx: CanvasRenderingContext2D,
+  a: Pt,
+  b: Pt,
+  r0: number,
+  r1: number,
+  fill: CanvasGradient | string
+) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+
+  ctx.beginPath();
+  ctx.moveTo(a.x + nx * r0, a.y + ny * r0);
+  ctx.lineTo(b.x + nx * r1, b.y + ny * r1);
+  ctx.arc(b.x, b.y, r1, Math.atan2(ny, nx), Math.atan2(-ny, -nx), false);
+  ctx.lineTo(a.x - nx * r0, a.y - ny * r0);
+  ctx.arc(a.x, a.y, r0, Math.atan2(-ny, -nx), Math.atan2(ny, nx), false);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
 }
 
-function buildParticles(): Particle[] {
-  const particles: Particle[] = [];
+function fillCircle(
+  ctx: CanvasRenderingContext2D,
+  p: Pt,
+  r: number,
+  fill: CanvasGradient | string
+) {
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
 
-  // Dense joint spheres (mannequin balls)
-  for (let j = 0; j < 21; j++) {
-    const isWrist = j === 0;
-    const isTip = TIPS.includes(j);
-    const layers = isWrist ? 5 : isTip ? 4 : 3;
-    for (let layer = 0; layer < layers; layer++) {
-      const count = isWrist ? 36 : isTip ? 28 : 22;
-      const rBase = (isWrist ? 0.034 : isTip ? 0.016 : 0.02) * (0.35 + layer * 0.22);
-      for (let i = 0; i < count; i++) {
-        const ang = (i / count) * Math.PI * 2 + layer * 0.2;
-        const r = rBase * (0.85 + Math.random() * 0.3);
-        particles.push({
-          ox: Math.cos(ang) * r,
-          oy: Math.sin(ang) * r,
-          jz: j,
-          along: 0,
-          size: isTip ? 0.7 + Math.random() * 0.9 : 0.55 + Math.random() * 1.2,
-          phase: Math.random() * Math.PI * 2,
-          kind: "joint",
-          alpha: 0.35 + (1 - layer / layers) * 0.45,
-        });
-      }
-    }
+function palmGradient(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number
+) {
+  const g = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.1, cx, cy, r);
+  g.addColorStop(0, "rgba(220, 225, 232, 0.95)");
+  g.addColorStop(0.45, "rgba(160, 170, 182, 0.92)");
+  g.addColorStop(1, "rgba(88, 96, 108, 0.88)");
+  return g;
+}
+
+function fingerGradient(
+  ctx: CanvasRenderingContext2D,
+  a: Pt,
+  b: Pt,
+  r: number
+) {
+  const mx = (a.x + b.x) / 2;
+  const my = (a.y + b.y) / 2;
+  const g = ctx.createRadialGradient(mx - r * 0.3, my - r * 0.3, 0, mx, my, r * 1.6);
+  g.addColorStop(0, "rgba(210, 216, 224, 0.96)");
+  g.addColorStop(0.55, "rgba(140, 150, 162, 0.9)");
+  g.addColorStop(1, "rgba(72, 80, 92, 0.85)");
+  return g;
+}
+
+function drawPalm(
+  ctx: CanvasRenderingContext2D,
+  pts: Pt[],
+  scale: number
+) {
+  const wrist = pts[0];
+  const mcp = [pts[5], pts[9], pts[13], pts[17]];
+  const thumbMcp = pts[1];
+
+  // Soft palm silhouette from wrist + MCPs + thumb base
+  const outline: Pt[] = [
+    { x: wrist.x - scale * 0.06, y: wrist.y + scale * 0.02 },
+    { x: wrist.x + scale * 0.08, y: wrist.y + scale * 0.02 },
+    {
+      x: mcp[3].x + scale * 0.04,
+      y: mcp[3].y + scale * 0.02,
+    },
+    mcp[3],
+    mcp[2],
+    mcp[1],
+    mcp[0],
+    {
+      x: thumbMcp.x - scale * 0.02,
+      y: thumbMcp.y + scale * 0.04,
+    },
+    { x: wrist.x - scale * 0.08, y: wrist.y - scale * 0.04 },
+  ];
+
+  const cx =
+    outline.reduce((s, p) => s + p.x, 0) / outline.length;
+  const cy =
+    outline.reduce((s, p) => s + p.y, 0) / outline.length;
+  const pr =
+    Math.max(
+      ...outline.map((p) => Math.hypot(p.x - cx, p.y - cy))
+    ) * 1.05;
+
+  ctx.beginPath();
+  ctx.moveTo(outline[0].x, outline[0].y);
+  for (let i = 1; i < outline.length; i++) {
+    const cur = outline[i];
+    const next = outline[(i + 1) % outline.length];
+    const c2 = mid(cur, next);
+    ctx.quadraticCurveTo(cur.x, cur.y, c2.x, c2.y);
   }
+  ctx.closePath();
+  ctx.fillStyle = palmGradient(ctx, cx, cy, pr);
+  ctx.fill();
 
-  // Multi-strand cylindrical bones
-  for (const [a, b] of BONES) {
-    const radius = BONE_RADIUS[boneKey(a, b)] ?? 0.02;
-    const strands = 7;
-    const segs = 36;
-    for (let s = 0; s < strands; s++) {
-      const ang = (s / strands) * Math.PI * 2;
-      for (let i = 0; i < segs; i++) {
-        const along = i / (segs - 1);
-        // taper toward tips
-        const taper = 0.65 + 0.35 * Math.sin(along * Math.PI);
-        const r = radius * taper * (0.55 + 0.45 * ((s % 3) / 3));
-        particles.push({
-          ox: Math.cos(ang) * r,
-          oy: Math.sin(ang) * r,
-          jz: encodeBone(a, b),
-          along,
-          size: 0.45 + Math.random() * 0.85,
-          phase: Math.random() * Math.PI * 2,
-          kind: "bone",
-          alpha: 0.28 + (s % 2) * 0.12,
-        });
-      }
-    }
-    // Center marrow line denser
-    for (let i = 0; i < 36; i++) {
-      particles.push({
-        ox: (Math.random() - 0.5) * 0.004,
-        oy: (Math.random() - 0.5) * 0.004,
-        jz: encodeBone(a, b),
-        along: i / 35,
-        size: 0.7 + Math.random() * 0.6,
-        phase: Math.random() * Math.PI * 2,
-        kind: "bone",
-        alpha: 0.55,
-      });
-    }
+  // Soft edge glow (flesh volume, not bones)
+  ctx.save();
+  ctx.globalCompositeOperation = "source-atop";
+  const rim = ctx.createRadialGradient(cx, cy, pr * 0.35, cx, cy, pr);
+  rim.addColorStop(0, "rgba(0,0,0,0)");
+  rim.addColorStop(1, "rgba(20, 24, 30, 0.35)");
+  ctx.fillStyle = rim;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawThumb(
+  ctx: CanvasRenderingContext2D,
+  pts: Pt[],
+  scale: number
+) {
+  const chain = [pts[0], pts[1], pts[2], pts[3], pts[4]];
+  const radii = [
+    scale * 0.07,
+    scale * 0.058,
+    scale * 0.05,
+    scale * 0.042,
+    scale * 0.036,
+  ];
+
+  // Fleshy lobe at thumb base
+  const lobe = mid(pts[0], pts[1]);
+  fillCircle(
+    ctx,
+    { x: lobe.x - scale * 0.02, y: lobe.y },
+    scale * 0.09,
+    palmGradient(ctx, lobe.x, lobe.y, scale * 0.1)
+  );
+
+  for (let i = 0; i < chain.length - 1; i++) {
+    fillCapsule(
+      ctx,
+      chain[i],
+      chain[i + 1],
+      radii[i],
+      radii[i + 1],
+      fingerGradient(ctx, chain[i], chain[i + 1], radii[i])
+    );
   }
+  fillCircle(
+    ctx,
+    chain[chain.length - 1],
+    radii[radii.length - 1],
+    fingerGradient(
+      ctx,
+      chain[chain.length - 2],
+      chain[chain.length - 1],
+      radii[radii.length - 1]
+    )
+  );
+}
 
-  // Palm surface fill (barycentric samples)
-  for (const [i0, i1, i2] of PALM_TRIS) {
-    for (let n = 0; n < 64; n++) {
-      let u = Math.random();
-      let v = Math.random();
-      if (u + v > 1) {
-        u = 1 - u;
-        v = 1 - v;
-      }
-      const w = 1 - u - v;
-      particles.push({
-        ox: u,
-        oy: v,
-        jz: i0,
-        jz2: i1 + i2 * 100,
-        along: w,
-        size: 0.4 + Math.random() * 0.9,
-        phase: Math.random() * Math.PI * 2,
-        kind: "palm",
-        alpha: 0.2 + Math.random() * 0.25,
-      });
-    }
-    // Edge stitches
-    for (const [ea, eb] of [
-      [i0, i1],
-      [i1, i2],
-      [i2, i0],
-    ] as Array<[number, number]>) {
-      for (let i = 0; i < 24; i++) {
-        particles.push({
-          ox: (Math.random() - 0.5) * 0.006,
-          oy: (Math.random() - 0.5) * 0.006,
-          jz: encodeBone(ea, eb),
-          along: i / 23,
-          size: 0.5 + Math.random() * 0.7,
-          phase: Math.random() * Math.PI * 2,
-          kind: "hatch",
-          alpha: 0.4,
-        });
-      }
-    }
+function drawFinger(
+  ctx: CanvasRenderingContext2D,
+  pts: Pt[],
+  indices: readonly number[],
+  radiiUnit: readonly number[],
+  scale: number
+) {
+  const joints = indices.map((i) => pts[i]);
+  const radii = radiiUnit.map((r) => r * scale);
+
+  // Attach from palm MCP with slightly wider base
+  const mcp = joints[0];
+  fillCircle(ctx, mcp, radii[0] * 1.15, fingerGradient(ctx, mcp, joints[1], radii[0]));
+
+  for (let i = 0; i < joints.length - 1; i++) {
+    fillCapsule(
+      ctx,
+      joints[i],
+      joints[i + 1],
+      radii[i],
+      radii[i + 1],
+      fingerGradient(ctx, joints[i], joints[i + 1], radii[i])
+    );
   }
+  fillCircle(
+    ctx,
+    joints[joints.length - 1],
+    radii[radii.length - 1],
+    fingerGradient(
+      ctx,
+      joints[joints.length - 2],
+      joints[joints.length - 1],
+      radii[radii.length - 1]
+    )
+  );
+}
 
-  // Knuckle rings
-  for (const j of KNUCKLES) {
-    for (let i = 0; i < 40; i++) {
-      const ang = (i / 40) * Math.PI * 2;
-      particles.push({
-        ox: Math.cos(ang) * 0.022,
-        oy: Math.sin(ang) * 0.022,
-        jz: j,
-        along: 0,
-        size: 0.55 + Math.random() * 0.5,
-        phase: ang,
-        kind: "ring",
-        alpha: 0.55,
-      });
-    }
-  }
-
-  // Fingernail pads
-  for (const tip of TIPS) {
-    for (let i = 0; i < 32; i++) {
-      const ang = (i / 32) * Math.PI * 2;
-      const r = 0.01 + (i % 4) * 0.003;
-      particles.push({
-        ox: Math.cos(ang) * r,
-        oy: Math.sin(ang) * r * 0.7,
-        jz: tip,
-        along: 0,
-        size: 0.6 + Math.random() * 0.7,
-        phase: Math.random() * Math.PI * 2,
-        kind: "nail",
-        alpha: 0.65,
-      });
-    }
-  }
-
-  // Code glyphs along silhouette bones
-  for (const [a, b] of BONES) {
-    for (let i = 0; i < 8; i++) {
-      particles.push({
-        ox: (Math.random() - 0.5) * 0.04,
-        oy: (Math.random() - 0.5) * 0.04,
-        jz: encodeBone(a, b),
-        along: Math.random(),
-        size: 0.8 + Math.random() * 1.2,
-        phase: Math.random() * Math.PI * 2,
-        kind: "code",
-        glyph: CODE_GLYPHS[Math.floor(Math.random() * CODE_GLYPHS.length)],
-        alpha: 0.18 + Math.random() * 0.2,
-      });
-    }
-  }
-
-  // Floating code field
-  for (let i = 0; i < 90; i++) {
-    particles.push({
-      ox: (Math.random() - 0.5) * 0.7,
-      oy: (Math.random() - 0.5) * 0.85,
-      jz: Math.floor(Math.random() * 21),
-      along: Math.random(),
-      size: 0.7 + Math.random() * 1.1,
-      phase: Math.random() * Math.PI * 2,
-      kind: "code",
-      glyph: CODE_GLYPHS[Math.floor(Math.random() * CODE_GLYPHS.length)],
-      alpha: 0.1 + Math.random() * 0.15,
+function spawnDustOnHand(
+  dust: Dust[],
+  pts: Pt[],
+  scale: number,
+  count: number
+) {
+  for (let i = 0; i < count; i++) {
+    const joint = pts[Math.floor(Math.random() * pts.length)];
+    const ang = Math.random() * Math.PI * 2;
+    const rad = (Math.random() * 0.04 + 0.01) * scale;
+    dust.push({
+      x: joint.x + Math.cos(ang) * rad,
+      y: joint.y + Math.sin(ang) * rad,
+      vx: (Math.random() - 0.5) * 0.15,
+      vy: (Math.random() - 0.5) * 0.15 - 0.05,
+      life: 0,
+      maxLife: 40 + Math.random() * 50,
+      size: 0.6 + Math.random() * 1.4,
     });
   }
-
-  return particles;
 }
 
-interface DemoLoadingScreenProps {
+type Props = {
   onComplete: () => void;
-  /** Total visible duration before fade-out starts */
   durationMs?: number;
-}
+};
 
 export function DemoLoadingScreen({
   onComplete,
-  durationMs = 4200,
-}: DemoLoadingScreenProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  durationMs = 3200,
+}: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [progress, setProgress] = useState(0);
-  const [poseName, setPoseName] = useState(POSES[0].name);
-  const [exiting, setExiting] = useState(false);
   const doneRef = useRef(false);
-  const particlesRef = useRef<Particle[] | null>(null);
-  if (!particlesRef.current) particlesRef.current = buildParticles();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -456,304 +456,143 @@ export function DemoLoadingScreen({
     if (!ctx) return;
 
     let raf = 0;
-    const start = performance.now();
-    const particles = particlesRef.current!;
-    const poseHold = 700;
-    const poseMorph = 550;
-    const cycle = poseHold + poseMorph;
-    let lastUi = 0;
-    let lastPoseLabel = "";
+    let start = performance.now();
+    const dust: Dust[] = [];
+    let lastDust = 0;
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
     window.addEventListener("resize", resize);
 
-    const draw = (now: number) => {
+    const frame = (now: number) => {
       const elapsed = Math.max(0, now - start);
       const t = Math.min(1, elapsed / durationMs);
-      if (now - lastUi > 80) {
-        lastUi = now;
-        setProgress(t);
+      setProgress(t);
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const cx = w * 0.5;
+      const cy = h * 0.46;
+      const scale = Math.min(w, h) * 0.55;
+
+      // Pose morph cycle
+      const cycleT = (elapsed % (CYCLE_MS * POSES.length)) / CYCLE_MS;
+      const poseIdx =
+        ((Math.floor(cycleT) % POSES.length) + POSES.length) % POSES.length;
+      const local = cycleT - Math.floor(cycleT);
+      const holdFrac = POSE_HOLD_MS / CYCLE_MS;
+      let pose: Pt[];
+      if (local < holdFrac) {
+        pose = [...POSES[poseIdx]];
+      } else {
+        const blendT = (local - holdFrac) / (1 - holdFrac);
+        const next = POSES[(poseIdx + 1) % POSES.length];
+        pose = blendPose(POSES[poseIdx], next, blendT);
       }
 
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      ctx.fillStyle = "#000";
+      const screen = pose.map((p) => toScreen(p, cx, cy, scale));
+
+      // Background
+      ctx.clearRect(0, 0, w, h);
+      const bg = ctx.createRadialGradient(cx, cy, 20, cx, cy, Math.max(w, h) * 0.7);
+      bg.addColorStop(0, "#1a1c20");
+      bg.addColorStop(0.55, "#0c0d10");
+      bg.addColorStop(1, "#050506");
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      // Soft vignette grid (code / terminal feel)
-      ctx.strokeStyle = "rgba(255,255,255,0.03)";
-      ctx.lineWidth = 1;
-      const grid = 48;
-      for (let x = 0; x < w; x += grid) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, h);
-        ctx.stroke();
-      }
-      for (let y = 0; y < h; y += grid) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w, y);
-        ctx.stroke();
-      }
-
-      const cycleIndex =
-        ((Math.floor(elapsed / cycle) % POSES.length) + POSES.length) %
-        POSES.length;
-      const cycleT = (elapsed % cycle) / cycle;
-      const from = POSES[cycleIndex];
-      const to = POSES[(cycleIndex + 1) % POSES.length];
-      const morphT =
-        cycleT < poseHold / cycle
-          ? 0
-          : (elapsed % cycle - poseHold) / poseMorph;
-      const pose = mixPose(from.pose, to.pose, Math.min(1, Math.max(0, morphT)));
-      const label = morphT < 0.5 ? from.name : to.name;
-      if (label !== lastPoseLabel) {
-        lastPoseLabel = label;
-        setPoseName(label);
-      }
-
-      const handScale = Math.min(w, h) * 0.78;
-      const ox = w * 0.5 - handScale * 0.5;
-      const oy = h * 0.4 - handScale * 0.52;
-
-      const jointXY = (j: number): [number, number] => {
-        const p = pose[j];
-        return [ox + p[0] * handScale, oy + p[1] * handScale];
-      };
-
-      const bonePoint = (
-        a: number,
-        b: number,
-        along: number,
-        offX: number,
-        offY: number
-      ): [number, number] => {
-        const [ax, ay] = jointXY(a);
-        const [bx, by] = jointXY(b);
-        const mx = lerp(ax, bx, along);
-        const my = lerp(ay, by, along);
-        const dx = bx - ax;
-        const dy = by - ay;
-        const len = Math.hypot(dx, dy) || 1;
-        const px = -dy / len;
-        const py = dx / len;
-        return [
-          mx + (px * offX + (dx / len) * offY) * handScale,
-          my + (py * offX + (dy / len) * offY) * handScale,
-        ];
-      };
-
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-
-      // Soft palm silhouette fill
+      // Soft ambient halo behind hand
+      const halo = ctx.createRadialGradient(cx, cy, scale * 0.1, cx, cy, scale * 0.55);
+      halo.addColorStop(0, "rgba(180, 190, 200, 0.12)");
+      halo.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = halo;
       ctx.beginPath();
-      const silhouette = [0, 1, 2, 3, 4, 8, 12, 16, 20, 19, 18, 17, 0];
-      silhouette.forEach((j, idx) => {
-        const [x, y] = jointXY(j);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.closePath();
-      ctx.fillStyle = "rgba(255,255,255,0.03)";
+      ctx.arc(cx, cy, scale * 0.55, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,0.22)";
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
 
-      // Thick wireframe structure
-      for (const [a, b] of BONES) {
-        const [ax, ay] = jointXY(a);
-        const [bx, by] = jointXY(b);
-        ctx.strokeStyle = "rgba(255,255,255,0.12)";
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
-        ctx.strokeStyle = "rgba(255,255,255,0.35)";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
+      // --- Soft body (armature hidden) ---
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 10;
+
+      drawPalm(ctx, screen, scale);
+      // Pinky → index then thumb on top for occlusion
+      for (let f = FINGER_CHAINS.length - 1; f >= 1; f--) {
+        drawFinger(ctx, screen, FINGER_CHAINS[f], FINGER_RADII[f], scale);
       }
+      drawThumb(ctx, screen, scale);
+      drawFinger(ctx, screen, FINGER_CHAINS[0], FINGER_RADII[0], scale);
 
-      // Palm mesh edges
-      for (const [i0, i1, i2] of PALM_TRIS) {
-        const pts = [i0, i1, i2].map(jointXY);
-        ctx.strokeStyle = "rgba(255,255,255,0.16)";
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        ctx.lineTo(pts[1][0], pts[1][1]);
-        ctx.lineTo(pts[2][0], pts[2][1]);
-        ctx.closePath();
-        ctx.stroke();
+      ctx.restore();
+
+      // Surface dust / code particles (texture, not structure)
+      if (now - lastDust > 48) {
+        spawnDustOnHand(dust, screen, scale, 3);
+        lastDust = now;
       }
-
-      // Particle volume
-      for (const p of particles) {
-        const flicker =
-          0.62 + 0.38 * Math.sin(now * 0.005 + p.phase) * (0.45 + t * 0.55);
-        const a = (p.alpha ?? 0.4) * flicker;
-        let x = 0;
-        let y = 0;
-
-        if (p.kind === "joint" || p.kind === "ring" || p.kind === "nail") {
-          const [jx, jy] = jointXY(p.jz);
-          x = jx + p.ox * handScale;
-          y = jy + p.oy * handScale;
-        } else if (p.kind === "palm") {
-          const i1 = (p.jz2 ?? 0) % 100;
-          const i2 = Math.floor((p.jz2 ?? 0) / 100);
-          const [x0, y0] = jointXY(p.jz);
-          const [x1, y1] = jointXY(i1);
-          const [x2, y2] = jointXY(i2);
-          const u = p.ox;
-          const v = p.oy;
-          const wgt = p.along;
-          x = x0 * wgt + x1 * u + x2 * v;
-          y = y0 * wgt + y1 * u + y2 * v;
-        } else if (p.kind === "code" && p.jz < 21) {
-          const [jx, jy] = jointXY(p.jz);
-          x = jx + p.ox * handScale + Math.sin(now * 0.001 + p.phase) * 5;
-          y = jy + p.oy * handScale + Math.cos(now * 0.0012 + p.phase) * 4;
-        } else {
-          const [ja, jb] = decodeBone(p.jz);
-          [x, y] = bonePoint(ja, jb, p.along, p.ox, p.oy);
-          if (p.kind === "code") {
-            x += Math.sin(now * 0.001 + p.phase) * 3;
-            y += Math.cos(now * 0.0011 + p.phase) * 2;
-          }
+      for (let i = dust.length - 1; i >= 0; i--) {
+        const d = dust[i];
+        d.life += 1;
+        d.x += d.vx;
+        d.y += d.vy;
+        d.vy += 0.002;
+        if (d.life >= d.maxLife) {
+          dust.splice(i, 1);
+          continue;
         }
-
-        if (p.kind === "code") {
-          ctx.fillStyle = `rgba(255,255,255,${a})`;
-          ctx.font = `${8 + p.size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-          ctx.fillText(p.glyph || "·", x, y);
-        } else if (p.kind === "nail") {
-          ctx.fillStyle = `rgba(255,255,255,${Math.min(0.95, a + 0.2)})`;
-          ctx.beginPath();
-          ctx.ellipse(x, y, p.size * 1.1, p.size * 0.75, 0, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (p.kind === "ring") {
-          ctx.fillStyle = `rgba(255,255,255,${a})`;
-          ctx.fillRect(x - p.size * 0.4, y - p.size * 0.4, p.size, p.size);
-        } else {
-          ctx.fillStyle = `rgba(255,255,255,${a})`;
-          ctx.beginPath();
-          ctx.arc(x, y, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Crisp mannequin joint caps
-      for (let j = 0; j < 21; j++) {
-        const [jx, jy] = jointXY(j);
-        const r = j === 0 ? 6.5 : TIPS.includes(j) ? 3.6 : 4.2;
-        const grd = ctx.createRadialGradient(jx - 1, jy - 1, 0, jx, jy, r);
-        grd.addColorStop(0, "rgba(255,255,255,0.98)");
-        grd.addColorStop(0.55, "rgba(210,210,214,0.9)");
-        grd.addColorStop(1, "rgba(120,120,124,0.55)");
-        ctx.fillStyle = grd;
+        const alpha = 1 - d.life / d.maxLife;
         ctx.beginPath();
-        ctx.arc(jx, jy, r, 0, Math.PI * 2);
+        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${200 + (i % 40)}, ${205 + (i % 30)}, ${210 + (i % 35)}, ${0.35 * alpha})`;
         ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,0.55)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.strokeStyle = "rgba(0,0,0,0.45)";
-        ctx.lineWidth = 0.6;
-        ctx.beginPath();
-        ctx.arc(jx, jy, r * 0.55, 0.2, Math.PI * 1.1);
-        ctx.stroke();
       }
 
-      // Wrist cuff detail
-      {
-        const [wx, wy] = jointXY(0);
-        const [t1x, t1y] = jointXY(1);
-        const [p5x, p5y] = jointXY(5);
-        const ang = Math.atan2(wy - (t1y + p5y) * 0.5, wx - (t1x + p5x) * 0.5);
-        ctx.save();
-        ctx.translate(wx, wy);
-        ctx.rotate(ang + Math.PI / 2);
-        for (let i = 0; i < 5; i++) {
-          ctx.strokeStyle = `rgba(255,255,255,${0.15 + i * 0.05})`;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.ellipse(0, 8 + i * 3.5, 22 - i, 9 - i * 0.4, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+      // Loading bar
+      const barW = Math.min(220, w * 0.4);
+      const barH = 3;
+      const barX = (w - barW) / 2;
+      const barY = h * 0.78;
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = "rgba(200, 208, 218, 0.85)";
+      ctx.fillRect(barX, barY, barW * t, barH);
 
-      if (elapsed < durationMs) {
-        raf = requestAnimationFrame(draw);
-      } else if (!doneRef.current) {
+      if (t >= 1 && !doneRef.current) {
         doneRef.current = true;
-        setProgress(1);
-        setExiting(true);
-        window.setTimeout(() => onComplete(), 480);
+        onComplete();
+        return;
       }
+      raf = requestAnimationFrame(frame);
     };
 
-    raf = requestAnimationFrame(draw);
+    raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
     };
   }, [durationMs, onComplete]);
 
-  const pct = Math.round(progress * 100);
-
   return (
     <div
-      className={`fixed inset-0 z-[100] flex flex-col bg-black text-white transition-opacity duration-500 ${
-        exiting ? "pointer-events-none opacity-0" : "opacity-100"
-      }`}
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct}
-      aria-label="Loading Unmute"
+      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black"
+      role="status"
+      aria-live="polite"
+      aria-label="Loading demo"
     >
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-
-      <div className="relative z-10 mt-auto flex flex-col items-center px-6 pb-10 pt-6 sm:pb-14">
-        <p className="font-display text-3xl font-bold tracking-[-0.04em] text-white sm:text-4xl">
-          Unmute
-        </p>
-        <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.22em] text-white/45">
-          {poseName}
-          <span className="text-white/25"> · </span>
-          calibrating signs
-        </p>
-
-        <div className="mt-8 w-full max-w-md">
-          <div className="mb-2 flex items-end justify-between font-mono text-[11px] tabular-nums text-white/55">
-            <span>Loading demo</span>
-            <span className="text-sm text-white">{pct}%</span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden bg-white/15">
-            <div
-              className="h-full bg-white transition-[width] duration-100 ease-linear"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-        </div>
-      </div>
+      <p className="pointer-events-none relative z-10 mt-[58vh] text-sm tracking-[0.2em] text-white/50 uppercase">
+        Preparing · {Math.round(progress * 100)}%
+      </p>
     </div>
   );
 }
