@@ -4,6 +4,19 @@
  */
 
 export const CAMERA_SETUP_STORAGE_KEY = "unmute.cameraSetup.done.v2";
+export const CALIBRATION_PROFILE_KEY = "unmute.cameraCalibration.v1";
+
+export interface CameraCalibrationProfile {
+  faceCenterX: number;
+  faceCenterY: number;
+  faceHeight: number;
+  handBox: { x0: number; x1: number; y0: number; y1: number };
+  handSpan: number;
+  lightMean: number;
+  lightCornerBias: number;
+  adaptedConfidence: number;
+  calibratedAt: string;
+}
 
 /** Frames of good signal to fill the ring (~2s at 30fps). */
 export const SETUP_HOLD_FRAMES = 60;
@@ -51,7 +64,7 @@ export const CAMERA_SETUP_STEPS: CameraSetupStep[] = [
   {
     id: "try_sign",
     title: "Try a sign",
-    instruction: "Hold a thumbs-up (Confirm) in the zone until it locks.",
+    instruction: "Hold a thumbs-up (Yes) in the zone until it locks.",
     hint: "Same hold you’ll use live — then you’re ready to steer the call.",
     track: "hand",
   },
@@ -390,8 +403,8 @@ export function evaluateSetupFrame(params: {
       if (!handInZone(hand) || hand.span < 0.1)
         return adjust("Keep your hand in the target zone", 0.35);
       if (gesture !== "Thumb_Up")
-        return adjust("Hold a thumbs-up (Confirm) until it locks", 0.55);
-      return good("Confirm locked — nice", 1);
+        return adjust("Hold a thumbs-up (Yes) until it locks", 0.55);
+      return good("Yes locked — nice", 1);
     }
     default:
       return searching("Follow the guide…");
@@ -415,6 +428,59 @@ export function writeCameraSetupDone(done: boolean): void {
     } else {
       window.localStorage.removeItem(CAMERA_SETUP_STORAGE_KEY);
     }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function computeAdaptedConfidence(light: LightMetrics | null): number {
+  if (!light) return 0.48;
+  if (light.mean < 65 || light.cornerBias > 30) return 0.42;
+  if (light.mean > 130 && light.cornerBias < 20) return 0.55;
+  return 0.48;
+}
+
+export function isHandInCalibratedBox(
+  hand: HandMetrics,
+  profile: CameraCalibrationProfile
+): boolean {
+  return (
+    hand.centerX >= profile.handBox.x0 &&
+    hand.centerX <= profile.handBox.x1 &&
+    hand.centerY >= profile.handBox.y0 &&
+    hand.centerY <= profile.handBox.y1
+  );
+}
+
+export function readCalibrationProfile(): CameraCalibrationProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CALIBRATION_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CameraCalibrationProfile>;
+    if (
+      typeof parsed.faceHeight !== "number" ||
+      !parsed.handBox ||
+      typeof parsed.adaptedConfidence !== "number"
+    ) {
+      return null;
+    }
+    return parsed as CameraCalibrationProfile;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCalibrationProfile(
+  profile: CameraCalibrationProfile | null
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!profile) {
+      window.localStorage.removeItem(CALIBRATION_PROFILE_KEY);
+      return;
+    }
+    window.localStorage.setItem(CALIBRATION_PROFILE_KEY, JSON.stringify(profile));
   } catch {
     // Ignore storage errors
   }

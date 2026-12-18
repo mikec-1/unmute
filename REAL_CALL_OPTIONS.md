@@ -12,7 +12,7 @@ No carrier. Any phone or laptop with a browser.
 4. Percept-1's voice is published by the Python worker (`agent-…`), not only by a `percept-1-*` participant. The phone page plays every remote participant except `unmute-user-*`, so the laptop is inaudible on the handset and the agent is not.
 5. The worker does not greet an empty room. When `receptionist` joins it publishes `{ "type": "callee_joined", "identity": "receptionist" }` on `unmute.events` (and `callee_left` when they drop), then speaks the opening line on behalf of the user.
 
-`src/lib/useLiveKitPercept.ts` does not send `listenIdentity` yet. A two-device demo has to POST it (curl, or a later UI change). Without it the worker keeps one-laptop behavior and can hear the laptop mic.
+`src/lib/useLiveKitPercept.ts` automatically sends `listenIdentity: "receptionist"` and `callKind: "live"` in Live Call mode (while isolating the callee's raw track off the laptop speakers to prevent echo). Without `listenIdentity`, the worker keeps one-laptop behavior.
 
 ## 2. LiveKit SIP outbound (same room, not same-day)
 

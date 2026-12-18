@@ -21,24 +21,76 @@ function formatElapsed(totalSeconds: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-function attachRemoteAudio(room: Room, el: HTMLAudioElement) {
-  for (const participant of room.remoteParticipants.values()) {
-    if (!hearsRemoteVoice(participant.identity)) continue;
-    for (const pub of participant.audioTrackPublications.values()) {
-      if (pub.track) pub.track.attach(el);
+function attachTrackElement(
+  audioEls: Map<string, HTMLAudioElement>,
+  track: RemoteTrack,
+  key: string
+) {
+  const prev = audioEls.get(key);
+  if (prev) {
+    track.detach(prev);
+    prev.srcObject = null;
+    prev.remove();
+    audioEls.delete(key);
+  }
+  const el = track.attach() as HTMLAudioElement;
+  el.autoplay = true;
+  el.setAttribute("playsinline", "true");
+  el.style.display = "none";
+  document.body.appendChild(el);
+  audioEls.set(key, el);
+}
+
+function detachTrackElement(
+  audioEls: Map<string, HTMLAudioElement>,
+  track: RemoteTrack,
+  key?: string
+) {
+  track.detach().forEach((el) => el.remove());
+  if (key) {
+    const prev = audioEls.get(key);
+    if (prev) {
+      prev.srcObject = null;
+      prev.remove();
+      audioEls.delete(key);
     }
   }
 }
 
-function detachAudio(room: Room | null, el: HTMLAudioElement | null) {
-  if (room) {
-    for (const participant of room.remoteParticipants.values()) {
-      for (const pub of participant.audioTrackPublications.values()) {
-        pub.track?.detach();
+function attachRemoteAudio(
+  room: Room,
+  audioEls: Map<string, HTMLAudioElement>
+) {
+  for (const participant of room.remoteParticipants.values()) {
+    if (!hearsRemoteVoice(participant.identity)) continue;
+    for (const pub of participant.audioTrackPublications.values()) {
+      if (pub.track) {
+        attachTrackElement(
+          audioEls,
+          pub.track as RemoteTrack,
+          pub.trackSid || participant.identity
+        );
       }
     }
   }
-  if (el) el.srcObject = null;
+}
+
+function detachAllAudio(
+  room: Room | null,
+  audioEls: Map<string, HTMLAudioElement>
+) {
+  if (room) {
+    for (const participant of room.remoteParticipants.values()) {
+      for (const pub of participant.audioTrackPublications.values()) {
+        pub.track?.detach().forEach((el) => el.remove());
+      }
+    }
+  }
+  for (const el of audioEls.values()) {
+    el.srcObject = null;
+    el.remove();
+  }
+  audioEls.clear();
 }
 
 type RingNodes = {
@@ -125,7 +177,7 @@ function ReceptionistPhonePage({
   const caller = search.get("caller")?.trim() || "Mike";
   const target = search.get("target")?.trim() || "";
   const roomRef = useRef<Room | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const ringRef = useRef<RingNodes | null>(null);
   const ringGen = useRef(0);
   const ringMutedRef = useRef(false);
@@ -167,7 +219,7 @@ function ReceptionistPhonePage({
       stopRing(ringRef);
       const room = roomRef.current;
       roomRef.current = null;
-      detachAudio(room, audioRef.current);
+      detachAllAudio(room, audioElsRef.current);
       void room?.disconnect();
     };
   }, []);
@@ -221,27 +273,44 @@ function ReceptionistPhonePage({
         RoomEvent.TrackSubscribed,
         (
           track: RemoteTrack,
-          _pub: RemoteTrackPublication,
+          pub: RemoteTrackPublication,
           participant: RemoteParticipant
         ) => {
           if (track.kind !== Track.Kind.Audio) return;
           if (!hearsRemoteVoice(participant.identity)) return;
-          const el = audioRef.current;
-          if (!el) return;
-          track.attach(el);
+          attachTrackElement(
+            audioElsRef.current,
+            track,
+            pub.trackSid || participant.identity
+          );
+        }
+      );
+
+      room.on(
+        RoomEvent.TrackUnsubscribed,
+        (
+          track: RemoteTrack,
+          pub: RemoteTrackPublication,
+          participant: RemoteParticipant
+        ) => {
+          if (track.kind !== Track.Kind.Audio) return;
+          detachTrackElement(
+            audioElsRef.current,
+            track,
+            pub.trackSid || participant.identity
+          );
         }
       );
 
       await room.connect(data.serverUrl, data.token);
-      const el = audioRef.current;
-      if (el) attachRemoteAudio(room, el);
+      attachRemoteAudio(room, audioElsRef.current);
       await room.localParticipant.setMicrophoneEnabled(true);
       roomRef.current = room;
       setMuted(false);
       setElapsed(0);
       setPhase("live");
     } catch (err) {
-      detachAudio(room, audioRef.current);
+      detachAllAudio(room, audioElsRef.current);
       await room?.disconnect();
       roomRef.current = null;
       setPhase("incoming");
@@ -261,7 +330,7 @@ function ReceptionistPhonePage({
     stopRing(ringRef);
     const room = roomRef.current;
     roomRef.current = null;
-    detachAudio(room, audioRef.current);
+    detachAllAudio(room, audioElsRef.current);
     await room?.disconnect();
     setElapsed(0);
     setMuted(false);
@@ -285,8 +354,6 @@ function ReceptionistPhonePage({
         fontFamily: "var(--font-sans), ui-sans-serif, system-ui, sans-serif",
       }}
     >
-      <audio ref={audioRef} autoPlay playsInline />
-
       <p
         style={{
           margin: 0,
