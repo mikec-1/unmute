@@ -209,21 +209,47 @@ export function useLiveKitPercept({
           room.registerTextStreamHandler(
             "lk.transcription",
             async (reader, participantInfo) => {
-              const text = await reader.readAll();
               const isAgent =
                 participantInfo.identity.includes("agent") ||
                 participantInfo.identity.toLowerCase().includes("percept");
-              emitUniqueTranscript(
-                reader.info.id || `${Date.now()}`,
-                isAgent ? "agent" : "receptionist",
-                text,
-                true
-              );
+              const speaker = isAgent ? "agent" : "receptionist";
+              const id = reader.info.id || `${Date.now()}`;
+              let accumulated = "";
+              try {
+                for await (const chunk of reader) {
+                  accumulated += chunk;
+                  emitUniqueTranscript(id, speaker, accumulated, false);
+                }
+              } catch {
+                // stream aborted — still emit whatever we have
+              }
+              if (accumulated.trim()) {
+                emitUniqueTranscript(id, speaker, accumulated, true);
+              }
             }
           );
         } catch {
           // Text stream handler already registered or unavailable
         }
+
+        room.on(
+          RoomEvent.TranscriptionReceived,
+          (segments, participant) => {
+            const identity = participant?.identity?.toLowerCase() ?? "";
+            const isAgent =
+              identity.includes("agent") || identity.includes("percept");
+            const speaker = isAgent ? "agent" : "receptionist";
+            for (const seg of segments) {
+              if (!seg.text?.trim()) continue;
+              emitUniqueTranscript(
+                seg.id || `${Date.now()}`,
+                speaker,
+                seg.text,
+                Boolean(seg.final)
+              );
+            }
+          }
+        );
 
         room.on(RoomEvent.ParticipantConnected, () => {
           setAgentJoined(room.remoteParticipants.size > 0);

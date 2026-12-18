@@ -27,6 +27,8 @@ try {
     return route.continue();
   });
   await page.addInitScript(() => {
+    // The guided camera setup needs a person in view, so mark it as done for the synthetic video.
+    localStorage.setItem('unmute.cameraSetup.done.v1', '1');
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas=document.createElement('canvas');
       canvas.width=640;canvas.height=480;

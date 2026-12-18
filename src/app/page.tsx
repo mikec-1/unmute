@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Calendar,
   Eye,
@@ -9,7 +9,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { AgentTracePanel } from "@/components/AgentTracePanel";
-import { CallPanel } from "@/components/CallPanel";
+import { CallPanel, type CallActionStatus } from "@/components/CallPanel";
 import { SignCamera } from "@/components/SignCamera";
 import {
   createInitialCalendarEvents,
@@ -26,6 +26,18 @@ import type {
   SessionState,
   SignEvent,
 } from "@/lib/types";
+
+const HIGH_STAKES_GESTURES = new Set<GestureKey>([
+  "Thumb_Up",
+  "Head_Nod",
+  "ILoveYou",
+]);
+
+function isHighStakesSign(ev: SignEvent): boolean {
+  if (HIGH_STAKES_GESTURES.has(ev.gesture)) return true;
+  const m = ev.meaning.toLowerCase();
+  return /\b(book|confirm|email)\b/.test(m);
+}
 
 const INITIAL_UI_STATE: SessionState = {
   activeMode: "call",
@@ -74,6 +86,44 @@ export default function HomePage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [startCameraSignal, setStartCameraSignal] = useState(0);
+  const [liveCaption, setLiveCaption] = useState<string | null>(null);
+  const [liveCaptionSpeaker, setLiveCaptionSpeaker] = useState<
+    "agent" | "receptionist" | null
+  >(null);
+  const [agentSpeaking, setAgentSpeaking] = useState(false);
+  const [actionStatus, setActionStatus] = useState<CallActionStatus>("idle");
+  const [pendingConfirm, setPendingConfirm] = useState<SignEvent | null>(null);
+  const speakingClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const actionClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const markAgentSpeaking = useCallback((active: boolean, holdMs = 2800) => {
+    if (speakingClearRef.current) {
+      clearTimeout(speakingClearRef.current);
+      speakingClearRef.current = null;
+    }
+    if (!active) {
+      setAgentSpeaking(false);
+      return;
+    }
+    setAgentSpeaking(true);
+    speakingClearRef.current = setTimeout(() => {
+      setAgentSpeaking(false);
+      speakingClearRef.current = null;
+    }, holdMs);
+  }, []);
+
+  const setTimedActionStatus = useCallback((status: CallActionStatus) => {
+    if (actionClearRef.current) {
+      clearTimeout(actionClearRef.current);
+      actionClearRef.current = null;
+    }
+    setActionStatus(status);
+    if (status === "idle") return;
+    actionClearRef.current = setTimeout(() => {
+      setActionStatus("idle");
+      actionClearRef.current = null;
+    }, 8000);
+  }, []);
 
   const refreshState = useCallback(async () => {
     try {
@@ -101,6 +151,11 @@ export default function HomePage() {
 
   const percept = useLiveKitPercept({
     onTranscript: (entry) => {
+      setLiveCaption(entry.text);
+      setLiveCaptionSpeaker(entry.speaker);
+      if (entry.speaker === "agent") {
+        markAgentSpeaking(true, entry.isFinal ? 3200 : 1800);
+      }
       if (!entry.isFinal) return;
       setSession((prev) => ({
         ...prev,
@@ -116,10 +171,24 @@ export default function HomePage() {
         ],
       }));
     },
-    onAgentEvent: () => {
+    onAgentEvent: (event) => {
+      if (event.type === "tool_executed" && event.tool) {
+        if (event.tool === "book_calendar_event") {
+          setTimedActionStatus("booking");
+        } else if (event.tool === "send_confirmation_email") {
+          setTimedActionStatus("emailing");
+        }
+      }
       void refreshState();
     },
   });
+
+  useEffect(() => {
+    return () => {
+      if (speakingClearRef.current) clearTimeout(speakingClearRef.current);
+      if (actionClearRef.current) clearTimeout(actionClearRef.current);
+    };
+  }, []);
 
   const isCallLive = percept.status === "connected" || session.callActive;
 
@@ -127,30 +196,39 @@ export default function HomePage() {
   useEffect(() => {
     if (!isCallLive) {
       setElapsedSeconds(0);
+      setLiveCaption(null);
+      setLiveCaptionSpeaker(null);
+      markAgentSpeaking(false);
+      setTimedActionStatus("idle");
+      setPendingConfirm(null);
       return;
     }
     const timer = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [isCallLive]);
+  }, [isCallLive, markAgentSpeaking, setTimedActionStatus]);
 
   const speakText = useCallback(
-    (text: string) => {
+    (text: string, opts?: { force?: boolean }) => {
       if (
-        percept.status === "connected" ||
+        (!opts?.force && percept.status === "connected") ||
         !autoSpeak ||
         typeof window === "undefined" ||
-        !("speechSynthesis" in window)
+        !("speechSynthesis" in window) ||
+        !text.trim()
       ) {
         return;
       }
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = 1.03;
+      utter.onstart = () => markAgentSpeaking(true, 12000);
+      utter.onend = () => markAgentSpeaking(false);
       window.speechSynthesis.speak(utter);
+      markAgentSpeaking(true, Math.min(12000, Math.max(2500, text.length * 55)));
     },
-    [autoSpeak, percept.status]
+    [autoSpeak, percept.status, markAgentSpeaking]
   );
 
   // Initial sync from server session store
@@ -188,6 +266,11 @@ export default function HomePage() {
     }) => {
       setBusy(true);
       setErrorBanner(null);
+      const forceSpeak =
+        params.inputType === "camera_frame" || mode === "vision";
+      if (forceSpeak) {
+        markAgentSpeaking(true, 15000);
+      }
       try {
         const res = await fetch("/api/agent", {
           method: "POST",
@@ -213,19 +296,38 @@ export default function HomePage() {
         }
         if (data.state) {
           setSession(data.state);
+          const lastTool = data.state.toolTraces[data.state.toolTraces.length - 1];
+          if (lastTool?.toolName?.includes("book_calendar")) {
+            setTimedActionStatus("booking");
+          } else if (lastTool?.toolName?.includes("send_confirmation_email")) {
+            setTimedActionStatus("emailing");
+          }
         }
-        if (data.response?.spokenReply) {
-          speakText(data.response.spokenReply);
+        const spoken =
+          data.response?.spokenReply || data.response?.guidanceForUser;
+        if (spoken) {
+          setLiveCaption(spoken);
+          setLiveCaptionSpeaker("agent");
+          speakText(spoken, { force: forceSpeak });
         }
       } catch (err) {
         setErrorBanner(
           err instanceof Error ? err.message : "Failed to reach Agent API"
         );
+        if (forceSpeak) markAgentSpeaking(false);
       } finally {
         setBusy(false);
       }
     },
-    [mode, goal, targetBusiness, customSigns, speakText]
+    [
+      mode,
+      goal,
+      targetBusiness,
+      customSigns,
+      speakText,
+      markAgentSpeaking,
+      setTimedActionStatus,
+    ]
   );
 
   const handleSelectPreset = (presetId: string) => {
@@ -267,30 +369,51 @@ export default function HomePage() {
     }
   };
 
+  const commitSign = useCallback(
+    async (ev: SignEvent) => {
+      if (percept.status === "connected") {
+        await percept.sendSign(ev.gesture, ev.meaning);
+        setSession((prev) => ({
+          ...prev,
+          messages: [
+            ...prev.messages,
+            {
+              id: `sign-${Date.now()}`,
+              speaker: "user_sign",
+              text: ev.meaning,
+              timestamp: new Date().toISOString(),
+              tone: "neutral",
+              gesture: ev.gesture,
+            },
+          ],
+        }));
+        if (isHighStakesSign(ev)) {
+          setTimedActionStatus("booking");
+        }
+        return;
+      }
+      await dispatchAgent({
+        inputType: "sign",
+        payload: ev.meaning,
+        gesture: ev.gesture,
+      });
+    },
+    [percept, dispatchAgent, setTimedActionStatus]
+  );
+
   const handleSignTrigger = async (ev: SignEvent) => {
-    if (percept.status === "connected") {
-      await percept.sendSign(ev.gesture, ev.meaning);
-      setSession((prev) => ({
-        ...prev,
-        messages: [
-          ...prev.messages,
-          {
-            id: `sign-${Date.now()}`,
-            speaker: "user_sign",
-            text: ev.meaning,
-            timestamp: new Date().toISOString(),
-            tone: "neutral",
-            gesture: ev.gesture,
-          },
-        ],
-      }));
+    if (isHighStakesSign(ev)) {
+      setPendingConfirm(ev);
       return;
     }
-    await dispatchAgent({
-      inputType: "sign",
-      payload: ev.meaning,
-      gesture: ev.gesture,
-    });
+    await commitSign(ev);
+  };
+
+  const handleConfirmPending = async () => {
+    if (!pendingConfirm) return;
+    const ev = pendingConfirm;
+    setPendingConfirm(null);
+    await commitSign(ev);
   };
 
   const handleUserWhisper = async (text: string, fromASL = false) => {
@@ -520,8 +643,8 @@ export default function HomePage() {
         </div>
       )}
 
-      <main className="grid flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
-        <div className="border-b border-[var(--hairline)] lg:col-span-9 lg:border-b-0 lg:border-r lg:overflow-hidden">
+      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
+        <div className="flex min-h-[72vh] flex-col border-b border-[var(--hairline)] lg:col-span-9 lg:min-h-0 lg:border-b-0 lg:border-r lg:overflow-hidden">
           <SignCamera
             connected={percept.status === "connected"}
             onAslMessage={(phrase) => handleUserWhisper(phrase, true)}
@@ -529,7 +652,8 @@ export default function HomePage() {
             customSigns={customSigns}
             onUpdateCustomSigns={setCustomSigns}
             suggestedSigns={session.suggestedSigns}
-            busy={busy}
+            busy={busy || pendingConfirm !== null}
+            callLive={isCallLive}
             perceptCameraShared={percept.cameraShared}
             startCameraSignal={startCameraSignal}
             onCameraStarted={() => {
@@ -549,7 +673,7 @@ export default function HomePage() {
           />
         </div>
 
-        <div className="lg:col-span-3 lg:overflow-hidden">
+        <div className="flex min-h-0 flex-col lg:col-span-3 lg:overflow-hidden">
           <CallPanel
             targetBusiness={targetBusiness}
             goal={goal}
@@ -600,9 +724,53 @@ export default function HomePage() {
             onTogglePerceptCamera={() =>
               void percept.setCameraSharing(!percept.cameraShared)
             }
+            liveCaption={liveCaption}
+            liveCaptionSpeaker={liveCaptionSpeaker}
+            agentSpeaking={agentSpeaking || busy}
+            actionStatus={actionStatus}
           />
         </div>
       </main>
+
+      {pendingConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-sign-title"
+        >
+          <div className="w-full max-w-md border border-[var(--hairline)] bg-[var(--panel)] p-5 shadow-xl">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+              Confirm before booking
+            </p>
+            <h2
+              id="confirm-sign-title"
+              className="mt-1 font-display text-xl font-semibold text-[var(--ink)]"
+            >
+              Send this to Unmute?
+            </h2>
+            <p className="mt-3 border-l-2 border-[var(--tally)] bg-[var(--canvas)] py-2 pl-3 text-sm leading-relaxed text-[var(--ink)]">
+              {pendingConfirm.meaning}
+            </p>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="flex-1 border border-[var(--hairline)] px-4 py-3 text-sm font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmPending()}
+                className="flex-1 bg-[var(--tally)] px-4 py-3 text-sm font-semibold text-[var(--booth)] transition hover:brightness-105"
+              >
+                Send & book
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <AgentTracePanel
         open={drawerOpen}
