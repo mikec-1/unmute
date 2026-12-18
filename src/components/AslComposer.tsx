@@ -88,7 +88,12 @@ export function AslComposer({video, active, connected, recordingRef, onWord, onS
     if (!fresh.length) { setArmed(null); return setNotice(`No takes recorded for “${phrase}”.`); }
     const name = signer.trim().toLowerCase();
     // Recording stays on, so the takes are not lost while the name is typed.
-    if (!/^[a-z0-9-]{1,30}$/.test(name)) return setNotice("Type your name below first, then press Done again.");
+    if (!/^[a-z0-9-]{1,30}$/.test(name)) {
+      nameRef.current?.focus();
+      setNeedName(true);
+      return setNotice("Type your name in the box below (letters only), then press Done again.");
+    }
+    setNeedName(false);
     localStorage.setItem(STORE + ".name", name);
     setArmed(null);
     sessionRef.current = [];
@@ -105,6 +110,9 @@ export function AslComposer({video, active, connected, recordingRef, onWord, onS
     setNotice(done ? `Signs ${done.git}.` : "Could not reach git from here.");
   }
   const [newWord, setNewWord] = useState("");
+  // Done needs the signer's name (it picks the file); an empty name is pointed out, not silently ignored.
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [needName, setNeedName] = useState(false);
   /** A new word gets a button at once and recording starts for it. */
   function addWord() {
     const word = newWord.trim().replace(/\s+/g, " ");
@@ -212,7 +220,9 @@ export function AslComposer({video, active, connected, recordingRef, onWord, onS
           style={{ transformOrigin: "top right" }}
           className="apple-glass-bar absolute right-0 top-full z-30 mt-2 grid w-[min(34rem,80vw)] gap-1.5 p-3">
           <p role="status" className="text-white/80">
-            {armed
+            {armed && notice
+              ? notice
+              : armed
               ? `Recording “${armed}”: take ${armedTakes} saved. Sign it, lower your hands, repeat. Press Done to finish.`
               : line}
           </p>
@@ -265,9 +275,9 @@ export function AslComposer({video, active, connected, recordingRef, onWord, onS
               onClick={() => setPoints(!points)}>
               Tracking points {points ? "on" : "off"}
             </button>
-            <input aria-label="Your name for the export file" placeholder="your name" value={signer} maxLength={30}
-              className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/50`}
-              onChange={e => setSigner(e.target.value)} />
+            <input ref={nameRef} aria-label="Your name for the export file" aria-invalid={needName} placeholder="your name" value={signer} maxLength={30}
+              className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/50 ${needName ? "ring-2 ring-red-500" : ""}`}
+              onChange={e => { setSigner(e.target.value); setNeedName(false); }} />
             <button type="button" className={`${glass} px-2 py-1`} onClick={() => void getLatest()}>Get latest signs</button>
             <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
           </div>
