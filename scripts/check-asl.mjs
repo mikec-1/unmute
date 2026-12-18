@@ -38,10 +38,10 @@ try {
   const btn = name=>page.getByRole('button',{name,exact:true});
   await page.goto(origin);
   await btn('ASL words').click();
-  await btn('Start Cam').click();
+  await btn('Start Camera').click();
   await page.getByText(/Sign one word/).waitFor();
   console.log('Both actual workers initialized on synthetic video');
-  await btn('Stop Cam').click();
+  await btn('Stop').click();
   // Substitute only the tracker output, keeping the actual segmentation,
   // ONNX worker, confidence checks and Unmute UI.
   await page.route('**/tracker.worker-*.js',route=>route.fulfill({
@@ -60,7 +60,7 @@ try {
       postMessage({type:'landmarks',frame,poses:1,t:1000*(++i)/clip.fps,ms:1});
     };`
   }));
-  await btn('Start Cam').click();
+  await btn('Start Camera').click();
   await btn('hello').waitFor();
   const draft=page.getByPlaceholder('Choose words above or type here');
   assert.equal(await draft.inputValue(),'');
@@ -68,21 +68,21 @@ try {
   assert.equal(await draft.inputValue(),'hello');
   await draft.fill('Hello, can we talk tomorrow?');
   assert.equal(await btn('Send to agent').isDisabled(),true);
-  await btn('Stop Cam').click();
+  await btn('Stop').click();
   assert.equal(await draft.inputValue(),'Hello, can we talk tomorrow?');
   // Teach "Hi" from three replayed takes, then the same sign must come back as "Hi".
   await page.getByText('Teach signs').click();
   for (const label of ['Hi 0/3','Hi 1/3','Hi 2/3']) {
     await btn(label).click();
-    await btn('Start Cam').click();
+    await btn('Start Camera').click();
     await page.getByText(/Saved take/).waitFor();
-    await btn('Stop Cam').click();
+    await btn('Stop').click();
   }
   await btn('Hi ✓').waitFor();
-  await btn('Start Cam').click();
+  await btn('Start Camera').click();
   await btn('Hi').click();
   assert.match(await draft.inputValue(),/ Hi$/);
-  await btn('Stop Cam').click();
+  await btn('Stop').click();
   assert.deepEqual(posts,[]);
   console.log('PASS: three taught takes → "Hi" suggested and added to the draft.');
   console.log('PASS: replay → hello → review → edit. No automatic send. Disconnected send disabled.');

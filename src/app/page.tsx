@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, PhoneCall, RotateCcw, Sparkles } from "lucide-react";
+import { motion } from "motion/react";
+import { Eye, Phone, PhoneOff, RotateCcw } from "lucide-react";
 import { AgentTracePanel } from "@/components/AgentTracePanel";
 import { CallPanel } from "@/components/CallPanel";
 import { SignCamera } from "@/components/SignCamera";
@@ -34,7 +35,7 @@ const INITIAL_UI_STATE: SessionState = {
   emails: [],
   pendingUserSigns: [],
   lastGuidance:
-    "Pick a scenario and click Start Call, or show a gesture in the camera to steer live.",
+    "Connect Percept-1 or click Start Local Call to check your calendar and begin.",
   suggestedSigns: ["Thumb_Up", "Fingers_5", "Victory"],
 };
 
@@ -59,6 +60,12 @@ export default function HomePage() {
       if (data.state) {
         setSession((prev) => ({
           ...data.state!,
+          lastGuidance:
+            data.state!.toolTraces.length === 0 &&
+            data.state!.messages.length === 0 &&
+            prev.lastGuidance.startsWith("Connected to Mazed Percept-1")
+              ? prev.lastGuidance
+              : data.state!.lastGuidance,
           messages:
             data.state!.messages.length >= prev.messages.length
               ? data.state!.messages
@@ -176,7 +183,7 @@ export default function HomePage() {
         }
       } catch (err) {
         setErrorBanner(
-          err instanceof Error ? err.message : "Failed to reach Grok Agent API"
+          err instanceof Error ? err.message : "Failed to reach Agent API"
         );
       } finally {
         setBusy(false);
@@ -234,7 +241,7 @@ export default function HomePage() {
           {
             id: `sign-${Date.now()}`,
             speaker: "user_sign",
-            text: `[${ev.gesture}] ${ev.meaning}`,
+            text: ev.meaning,
             timestamp: new Date().toISOString(),
             tone: "neutral",
             gesture: ev.gesture,
@@ -260,7 +267,7 @@ export default function HomePage() {
           {
             id: `whisper-${Date.now()}`,
             speaker: "user_sign",
-            text: `${fromASL ? "Reviewed ASL" : "Typed whisper"}: "${text}"`,
+            text: `"${text}"`,
             timestamp: new Date().toISOString(),
             tone: "neutral",
           },
@@ -289,79 +296,163 @@ export default function HomePage() {
     if (data.state) setSession(data.state);
   };
 
+  const perceptBusy =
+    percept.status === "connected" || percept.status === "connecting";
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      {/* Top Bar */}
-      <header className="border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <div className="studio-ambient min-h-screen bg-[#FAF9F6] text-[#141413]">
+      {/* Slim Floating Studio Header */}
+      <header className="sticky top-0 z-20 border-b border-stone-200/70 bg-[#FAF9F6]/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 py-3">
+          {/* Brand + Live Status */}
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 font-black text-zinc-950">
-              U
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#141413] text-[#FAF9F6]">
+              <svg
+                viewBox="0 0 20 20"
+                className="h-4 w-4"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect x="3" y="7" width="2.4" height="6" rx="1.2" fill="currentColor" />
+                <rect x="8.8" y="3.5" width="2.4" height="13" rx="1.2" fill="currentColor" />
+                <rect x="14.6" y="6" width="2.4" height="8" rx="1.2" fill="currentColor" />
+              </svg>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-white">
-                  Unmute
-                </h1>
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                  <Sparkles className="h-2.5 w-2.5" /> Mazed Percept-1 + Grok
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                Steer live phone calls with webcam signs &amp; let Grok book
-                and confirm autonomously
-              </p>
+            <div className="flex items-baseline gap-2.5">
+              <h1 className="font-serif text-2xl leading-none tracking-tight text-[#141413]">
+                Unmute
+              </h1>
+              <span className="hidden items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#63615C] sm:inline-flex">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    percept.status === "connected"
+                      ? "animate-pulse bg-emerald-500"
+                      : session.callActive
+                        ? "animate-pulse bg-amber-500"
+                        : "bg-stone-400"
+                  }`}
+                />
+                {percept.status === "connected"
+                  ? "Percept-1 Live"
+                  : session.callActive
+                    ? "Local Call Active"
+                    : "Studio Ready"}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Mode Switcher */}
-            <div className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
-              <button
-                type="button"
-                onClick={() => void handleModeChange("call")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mode === "call"
-                    ? "bg-emerald-500 text-zinc-950"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <PhoneCall className="h-3.5 w-3.5" /> Mute / Deaf Call
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleModeChange("vision")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mode === "vision"
-                    ? "bg-amber-400 text-zinc-950"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <Eye className="h-3.5 w-3.5" /> Blind Vision (Beta)
-              </button>
-            </div>
+          {/* Center Segmented Mode Toggle */}
+          <div className="inline-flex rounded-full border border-stone-200/80 bg-[#F3F1EC] p-1">
+            <button
+              type="button"
+              onClick={() => void handleModeChange("call")}
+              className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                mode === "call"
+                  ? "text-[#141413]"
+                  : "text-[#63615C] hover:text-[#141413]"
+              }`}
+            >
+              {mode === "call" && (
+                <motion.span
+                  layoutId="mode-pill"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-full bg-white shadow-xs"
+                />
+              )}
+              <Phone className="relative z-10 h-3.5 w-3.5" />
+              <span className="relative z-10">Live Call</span>
+            </button>
 
             <button
               type="button"
-              onClick={handleResetDemo}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+              onClick={() => void handleModeChange("vision")}
+              className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                mode === "vision"
+                  ? "text-[#141413]"
+                  : "text-[#63615C] hover:text-[#141413]"
+              }`}
             >
-              <RotateCcw className="h-3.5 w-3.5" /> Reset Demo
+              {mode === "vision" && (
+                <motion.span
+                  layoutId="mode-pill"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-full bg-white shadow-xs"
+                />
+              )}
+              <Eye className="relative z-10 h-3.5 w-3.5" />
+              <span className="relative z-10">Vision Assist</span>
             </button>
+          </div>
+
+          {/* Right Actions */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3.5 py-1.5 text-xs font-medium text-[#63615C] transition hover:border-stone-300 hover:text-[#141413]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset</span>
+            </button>
+
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              disabled={busy || (!session.callActive && perceptBusy)}
+              title={
+                perceptBusy
+                  ? "Percept-1 is active. Disconnect Percept-1 before starting a local fallback call."
+                  : undefined
+              }
+              onClick={
+                session.callActive
+                  ? () => void handleEndCall()
+                  : () => {
+                      if (perceptBusy) return;
+                      void dispatchAgent({
+                        inputType: "start_call",
+                        payload: `Calling ${targetBusiness}: ${goal}`,
+                      });
+                    }
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition disabled:opacity-45 ${
+                session.callActive
+                  ? "bg-rose-600 text-white hover:bg-rose-500"
+                  : perceptBusy
+                    ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "bg-[#141413] text-[#FAF9F6] hover:bg-[#2a2a28]"
+              }`}
+            >
+              {session.callActive ? (
+                <>
+                  <PhoneOff className="h-3.5 w-3.5" /> End Local Call
+                </>
+              ) : perceptBusy ? (
+                <>
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                  Percept-1 Live
+                </>
+              ) : (
+                <>
+                  <Phone className="h-3.5 w-3.5" /> Start Local Call
+                </>
+              )}
+            </motion.button>
           </div>
         </div>
       </header>
 
       {errorBanner && (
-        <div className="mx-auto mt-3 max-w-[1440px] px-4">
-          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200">
+        <div className="mx-auto mt-3 max-w-[1440px] px-5">
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
+            <strong className="font-semibold">Error: </strong>
             {errorBanner}
           </div>
         </div>
       )}
 
-      {/* 3-Column Mission Control */}
-      <main className="mx-auto grid max-w-[1440px] grid-cols-1 gap-4 p-4 lg:grid-cols-12">
+      {/* Immediate 3-Column Studio Workspace */}
+      <main className="mx-auto grid max-w-[1440px] grid-cols-1 items-start gap-5 p-5 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <SignCamera
             connected={percept.status === "connected"}
@@ -384,7 +475,6 @@ export default function HomePage() {
 
         <div className="lg:col-span-5">
           <CallPanel
-            callActive={session.callActive}
             targetBusiness={targetBusiness}
             goal={goal}
             messages={session.messages}
@@ -396,35 +486,68 @@ export default function HomePage() {
             onSelectPreset={handleSelectPreset}
             onChangeTargetBusiness={setTargetBusiness}
             onChangeGoal={setGoal}
-            onStartCall={() =>
-              dispatchAgent({
-                inputType: "start_call",
-                payload: `Calling ${targetBusiness}: ${goal}`,
-              })
-            }
-            onEndCall={handleEndCall}
-            onSendReceptionistLine={(text) =>
-              dispatchAgent({
+            onSendReceptionistLine={(text) => {
+              if (percept.status === "connecting") return;
+              if (percept.status === "connected") {
+                void percept.sendReceptionistText(text);
+                setSession((prev) => ({
+                  ...prev,
+                  messages: [
+                    ...prev.messages,
+                    {
+                      id: `rx-${Date.now()}`,
+                      speaker: "receptionist",
+                      text,
+                      timestamp: new Date().toISOString(),
+                      tone: "question",
+                    },
+                  ],
+                }));
+                return;
+              }
+              void dispatchAgent({
                 inputType: "receptionist_speech",
                 payload: text,
-              })
-            }
+              });
+            }}
             onSendUserText={(text) => void handleUserWhisper(text)}
             perceptConfigured={percept.configured}
             perceptStatus={percept.status}
             perceptError={percept.error}
             perceptMicEnabled={percept.micEnabled}
             perceptCameraShared={percept.cameraShared}
-            onConnectPercept={() =>
-              void percept.connect({
+            perceptAgentJoined={percept.agentJoined}
+            onConnectPercept={async () => {
+              setErrorBanner(null);
+              const res = await fetch("/api/state", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "reset",
+                  activeMode: mode,
+                  targetBusiness,
+                  activeGoal: goal,
+                }),
+              });
+              const data = (await res.json().catch(() => ({}))) as {
+                state?: SessionState;
+              };
+              if (data.state) {
+                setSession({
+                  ...data.state,
+                  lastGuidance:
+                    "Connected to Mazed Percept-1 — speak as the receptionist or hold up a sign to steer.",
+                });
+              }
+              await percept.connect({
                 mode,
                 targetBusiness,
                 goal,
                 userName: session.userName,
                 userEmail: session.userEmail,
                 publishCamera: mode === "vision",
-              })
-            }
+              });
+            }}
             onDisconnectPercept={() => void percept.disconnect()}
             onTogglePerceptMic={() => void percept.toggleMic()}
             onTogglePerceptCamera={() =>
