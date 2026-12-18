@@ -41,6 +41,7 @@ interface CallPanelProps {
   onChangeTargetBusiness: (val: string) => void;
   onChangeGoal: (val: string) => void;
   onSendReceptionistLine: (text: string) => void;
+  onSendUserMessage: (text: string) => void;
   onStartLiveCall: () => void;
   onStartDemoCall: () => void;
   perceptStatus: PerceptStatus;
@@ -93,6 +94,7 @@ export function CallPanel({
   onChangeTargetBusiness,
   onChangeGoal,
   onSendReceptionistLine,
+  onSendUserMessage,
   onStartLiveCall,
   onStartDemoCall,
   perceptStatus,
@@ -111,6 +113,7 @@ export function CallPanel({
   agentSpeaking = false,
 }: CallPanelProps) {
   const [receptionistInput, setReceptionistInput] = useState("");
+  const [userInput, setUserInput] = useState("");
   const [showGoalEditor, setShowGoalEditor] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -580,6 +583,35 @@ export function CallPanel({
 
         <div ref={bottomRef} />
       </div>
+
+      {/* The signer's typed fallback: what a sign did not catch can be typed here and is relayed like a sign. */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const clean = userInput.trim();
+          if (!clean || busy) return;
+          onSendUserMessage(clean);
+          setUserInput("");
+        }}
+        className="flex items-center gap-1.5 border-t border-[var(--hairline)] px-4 py-2"
+      >
+        <input
+          type="text"
+          value={userInput}
+          onChange={(e) => setUserInput(e.target.value)}
+          aria-label="Type a message"
+          placeholder="Type a message…"
+          className="min-w-[140px] flex-1 border-0 bg-transparent px-0 py-1.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={busy || !userInput.trim()}
+          aria-label="Send message"
+          className="flex h-7 w-7 items-center justify-center bg-[var(--ink)] text-white transition hover:opacity-90 disabled:opacity-30"
+        >
+          <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+        </button>
+      </form>
 
       {activeTab === "live" && perceptStatus === "connected" && (
         <form

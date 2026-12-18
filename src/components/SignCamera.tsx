@@ -67,6 +67,9 @@ interface SignCameraProps {
   startCameraSignal?: number;
 }
 
+// The team recognises only the trained signs in data/signs. The ready-made shortcut gestures
+// (thumbs, numbers, wave, head nod) stay in the code for the camera setup and are off in a call.
+const SHORTCUTS_ENABLED = false;
 const HOLD_DURATION_MS = 700;
 const COOLDOWN_MS = 2200;
 const CUSTOM_SIGNS_STORAGE_KEY = "unmute.customSigns.v2";
@@ -815,6 +818,10 @@ export function SignCamera({
   useEffect(() => {
     // Run during call mode, and also while camera setup is active (any mode)
     if (!cameraOn || (mode !== "call" && !setupActive)) return;
+    if (!setupActive && !SHORTCUTS_ENABLED) {
+      setLiveGesture(null);
+      setHoldProgress(0);
+    }
     let cancelled = false;
 
     async function initMediaPipe() {
@@ -887,7 +894,12 @@ export function SignCamera({
         const video = videoRef.current;
         const recognizer = recognizerRef.current;
 
-        if (video && recognizer && video.readyState >= 2) {
+        if (
+          video &&
+          recognizer &&
+          video.readyState >= 2 &&
+          (setupActive || SHORTCUTS_ENABLED)
+        ) {
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
             const now = performance.now();
@@ -1299,7 +1311,7 @@ export function SignCamera({
               }}
             />
           )}
-          {mode === "call" && !setupActive && (
+          {SHORTCUTS_ENABLED && mode === "call" && !setupActive && (
             <button
               type="button"
               onClick={() => setShowCustomEditor((v) => !v)}
@@ -1428,8 +1440,8 @@ export function SignCamera({
                     ? "Starting…"
                     : modelStatus === "ready"
                       ? calibration
-                        ? `Calibrated · Conf ${calibration.adaptedConfidence.toFixed(2)} · Nod/Shake live`
-                        : "Ready · Nod/Shake live"
+                        ? "Calibrated · trained signs live"
+                        : "Ready · trained signs live"
                       : "Live"}
           </span>
         </div>
@@ -1459,7 +1471,7 @@ export function SignCamera({
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
               role="status"
-              className="absolute inset-x-0 bottom-11 z-20 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+              className="absolute inset-x-0 bottom-0 z-20 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
             >
               <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
                 {signSeen.label}
@@ -1551,19 +1563,6 @@ export function SignCamera({
           )}
         </AnimatePresence>
 
-        {/* Typed fallback: a see-through line on the picture. Enter sends it. */}
-        {mode === "call" && !setupActive && (
-          <form onSubmit={handleWhisperSubmit} className="absolute inset-x-0 bottom-0 z-10 px-3 py-2">
-            <input
-              type="text"
-              value={whisperText}
-              onChange={(e) => setWhisperText(e.target.value)}
-              aria-label="Type a message"
-              placeholder="Type a message and press Enter…"
-              className="w-full border-b border-white/25 bg-transparent px-1 py-1 text-sm text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)] placeholder:text-white/60 focus:border-white/70 focus:outline-none"
-            />
-          </form>
-        )}
       </div>
 
       {errorMsg && (
