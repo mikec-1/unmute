@@ -139,11 +139,24 @@ export function AslComposer({video, active, connected, busy, send}: {
         {PHRASES.map(phrase => {
           const count = taught[phrase]?.length ?? 0;
           return (
-            <button type="button" key={phrase} aria-pressed={armed === phrase}
-              className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-red-600/70`}
-              onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
-              {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
-            </button>
+            <span key={phrase} className="flex">
+              <button type="button" aria-pressed={armed === phrase}
+                className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-red-600/70`}
+                onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
+                {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
+              </button>
+              {count > 0 && (
+                <button type="button" aria-label={`Reset ${phrase}`} title={`Delete all takes of “${phrase}”`}
+                  className={`${glass} border-l-0 px-2 py-1 hover:bg-red-600/70`}
+                  onClick={() => {
+                    const next = {...taughtRef.current};
+                    delete next[phrase];
+                    saveTaught(next);
+                    if (armed === phrase) setArmed(null);
+                    setNotice(`Takes for “${phrase}” deleted. Record it again.`);
+                  }}>×</button>
+              )}
+            </span>
           );
         })}
         <button type="button" className="px-2 py-1 underline"
