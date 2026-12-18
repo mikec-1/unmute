@@ -21,8 +21,8 @@ Unmute’s browser path uses MediaPipe gesture recognition. It works best when h
 ## In the app
 
 1. Press **Camera** (or start a call — the app opens the camera).
-2. **Live setup** runs like Face ID: the outline reacts in real time, coaching text updates as you move, meters show distance / front light / background clutter, and a ring fills while you hold a good pose.
-3. Each step **auto-advances** after a short hold — no need to tap Continue. You can still skip a step or the whole setup.
+2. **Live setup** runs like Face ID: each step pauses so you can **read the instruction**, then tracks your face in real time. A ring fills while you hold a good pose, then a clear **success** message stays on screen before the next step (or tap **Next**).
+3. You can **Skip setup** anytime; use **Back** to redo the previous step.
 4. Re-run anytime via **Recalibrate** on the camera panel.
 
 Setup completion is stored in `localStorage` (`unmute.cameraSetup.done.v1`) so returning users skip it until they recalibrate.

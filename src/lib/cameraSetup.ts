@@ -5,8 +5,14 @@
 
 export const CAMERA_SETUP_STORAGE_KEY = "unmute.cameraSetup.done.v1";
 
-/** Frames of good signal required before auto-advancing (~0.9s at 30fps). */
-export const SETUP_HOLD_FRAMES = 28;
+/** Frames of good signal to fill the ring (~2s at 30fps). */
+export const SETUP_HOLD_FRAMES = 60;
+
+/** Let the user read the step before hold progress counts. */
+export const SETUP_INTRO_MS = 1600;
+
+/** Show a clear success beat before moving to the next step. */
+export const SETUP_SUCCESS_MS = 2000;
 
 export type CameraSetupStepId =
   | "frame"
@@ -61,6 +67,15 @@ export const CAMERA_SETUP_STEPS: CameraSetupStep[] = [
     hint: "Last check — then Unmute can read your signs.",
   },
 ];
+
+export const SETUP_SUCCESS_COPY: Record<CameraSetupStepId, string> = {
+  frame: "Face locked — nice framing",
+  distance: "Distance locked — perfect",
+  height: "Angle looks good",
+  light: "Lighting looks good",
+  background: "Background looks clear",
+  check: "Hand locked — you’re ready",
+};
 
 export interface FaceMetrics {
   centerX: number;

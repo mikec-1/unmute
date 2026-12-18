@@ -16,6 +16,9 @@ import {
 import {
   CAMERA_SETUP_STEPS,
   SETUP_HOLD_FRAMES,
+  SETUP_INTRO_MS,
+  SETUP_SUCCESS_COPY,
+  SETUP_SUCCESS_MS,
   evaluateSetupFrame,
   faceFromBoundingBox,
   readCameraSetupDone,
@@ -112,29 +115,46 @@ function setupToneClass(tone: SetupTone | undefined): string {
   return "border-white/50 text-white/80";
 }
 
+type SetupPhase = "intro" | "active" | "success";
+
 function SetupOverlay({
   stepIndex,
   evaluation,
   holdProgress,
+  phase,
   modelReady,
   onSkip,
   onBack,
+  onContinue,
 }: {
   stepIndex: number;
   evaluation: SetupFrameEvaluation | null;
   holdProgress: number;
+  phase: SetupPhase;
   modelReady: boolean;
   onSkip: () => void;
   onBack: () => void;
+  onContinue: () => void;
 }) {
   const step = CAMERA_SETUP_STEPS[stepIndex];
   const isHandCheck = step?.id === "check";
-  const tone = evaluation?.tone ?? "searching";
+  const tone: SetupTone =
+    phase === "success" ? "good" : evaluation?.tone ?? "searching";
   const coaching =
-    evaluation?.coaching ||
-    (!modelReady
-      ? "Starting face tracker…"
-      : step?.instruction);
+    phase === "intro"
+      ? step?.instruction
+      : phase === "success"
+        ? SETUP_SUCCESS_COPY[step?.id ?? "frame"]
+        : evaluation?.coaching ||
+          (!modelReady ? "Starting face tracker…" : step?.instruction);
+  const statusLine =
+    phase === "intro"
+      ? "Read this, then hold the pose"
+      : phase === "success"
+        ? "Got it — continuing…"
+        : holdProgress > 0
+          ? "Hold still…"
+          : step?.hint;
   const quality = evaluation?.quality ?? 0;
   const face = evaluation?.face;
   const hand = evaluation?.hand;
@@ -294,16 +314,16 @@ function SetupOverlay({
                 {step?.title}
               </h3>
               <p
-                className={`mt-0.5 text-sm font-medium leading-snug ${
-                  tone === "good"
+                className={`mt-0.5 text-sm font-medium leading-snug sm:text-base ${
+                  phase === "success" || tone === "good"
                     ? "text-[var(--tally)]"
                     : tone === "adjust"
                       ? "text-amber-100"
-                      : "text-white/85"
+                      : "text-white/90"
                 }`}
                 aria-live="polite"
               >
-                {tone === "good" && (
+                {(phase === "success" || tone === "good") && (
                   <Check
                     className="mr-1.5 inline h-4 w-4 -translate-y-0.5"
                     strokeWidth={2.2}
@@ -311,9 +331,10 @@ function SetupOverlay({
                 )}
                 {coaching}
               </p>
+              <p className="mt-1 text-xs text-white/45">{statusLine}</p>
             </div>
             <div className="flex shrink-0 gap-1.5">
-              {stepIndex > 0 && (
+              {stepIndex > 0 && phase !== "success" && (
                 <button
                   type="button"
                   onClick={onBack}
@@ -322,13 +343,25 @@ function SetupOverlay({
                   Back
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onSkip}
-                className="border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white/70 transition hover:text-white"
-              >
-                Skip setup
-              </button>
+              {phase === "success" ? (
+                <button
+                  type="button"
+                  onClick={onContinue}
+                  className="bg-[var(--tally)] px-3 py-1.5 text-xs font-semibold text-[var(--booth)] transition hover:brightness-105"
+                >
+                  {stepIndex >= CAMERA_SETUP_STEPS.length - 1
+                    ? "Start signing"
+                    : "Next"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onSkip}
+                  className="border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white/70 transition hover:text-white"
+                >
+                  Skip setup
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -435,15 +468,21 @@ export function SignCamera({
   const [setupStepIndex, setSetupStepIndex] = useState(0);
   const [setupEval, setSetupEval] = useState<SetupFrameEvaluation | null>(null);
   const [setupHoldProgress, setSetupHoldProgress] = useState(0);
+  const [setupPhase, setSetupPhase] = useState<SetupPhase>("intro");
   const setupActiveRef = useRef(false);
   setupActiveRef.current = setupActive;
   const setupStepIndexRef = useRef(0);
   setupStepIndexRef.current = setupStepIndex;
   const setupStepIdRef = useRef<CameraSetupStepId>(CAMERA_SETUP_STEPS[0].id);
   setupStepIdRef.current = CAMERA_SETUP_STEPS[setupStepIndex]?.id ?? "frame";
+  const setupPhaseRef = useRef<SetupPhase>("intro");
+  setupPhaseRef.current = setupPhase;
   const setupHoldOkRef = useRef(0);
   const setupSceneTickRef = useRef(0);
   const setupSceneRef = useRef<ReturnType<typeof sampleScene>>(null);
+  const setupSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const pendingNotifyRef = useRef(false);
   const advanceSetupRef = useRef<() => void>(() => {});
 
@@ -476,14 +515,30 @@ export function SignCamera({
     return () => clearTimeout(t);
   }, [relayedToast]);
 
-  // Reset hold meter when the setup step changes
+  // Each step: brief intro to read, then live hold, then success pause
   useEffect(() => {
+    if (!setupActive) return;
     setupHoldOkRef.current = 0;
     setSetupHoldProgress(0);
     setSetupEval(null);
-  }, [setupStepIndex]);
+    setSetupPhase("intro");
+    setupPhaseRef.current = "intro";
+    if (setupSuccessTimerRef.current) {
+      clearTimeout(setupSuccessTimerRef.current);
+      setupSuccessTimerRef.current = null;
+    }
+    const intro = setTimeout(() => {
+      setSetupPhase("active");
+      setupPhaseRef.current = "active";
+    }, SETUP_INTRO_MS);
+    return () => clearTimeout(intro);
+  }, [setupActive, setupStepIndex]);
 
   const advanceSetup = useCallback(() => {
+    if (setupSuccessTimerRef.current) {
+      clearTimeout(setupSuccessTimerRef.current);
+      setupSuccessTimerRef.current = null;
+    }
     const next = setupStepIndexRef.current + 1;
     if (next >= CAMERA_SETUP_STEPS.length) {
       writeCameraSetupDone(true);
@@ -491,6 +546,7 @@ export function SignCamera({
       setSetupStepIndex(0);
       setSetupEval(null);
       setSetupHoldProgress(0);
+      setSetupPhase("intro");
       setupHoldOkRef.current = 0;
       if (pendingNotifyRef.current) {
         pendingNotifyRef.current = false;
@@ -501,6 +557,22 @@ export function SignCamera({
     setSetupStepIndex(next);
   }, []);
   advanceSetupRef.current = advanceSetup;
+
+  const enterSetupSuccess = useCallback(() => {
+    if (setupPhaseRef.current === "success") return;
+    setSetupPhase("success");
+    setupPhaseRef.current = "success";
+    setSetupHoldProgress(100);
+    if (setupSuccessTimerRef.current) {
+      clearTimeout(setupSuccessTimerRef.current);
+    }
+    setupSuccessTimerRef.current = setTimeout(() => {
+      setupSuccessTimerRef.current = null;
+      advanceSetupRef.current();
+    }, SETUP_SUCCESS_MS);
+  }, []);
+  const enterSetupSuccessRef = useRef(enterSetupSuccess);
+  enterSetupSuccessRef.current = enterSetupSuccess;
 
   const handleCustomSignChange = (next: CustomSignMap) => {
     onUpdateCustomSigns(next);
@@ -516,10 +588,15 @@ export function SignCamera({
 
   const finishSetup = useCallback((persist: boolean) => {
     if (persist) writeCameraSetupDone(true);
+    if (setupSuccessTimerRef.current) {
+      clearTimeout(setupSuccessTimerRef.current);
+      setupSuccessTimerRef.current = null;
+    }
     setSetupActive(false);
     setSetupStepIndex(0);
     setSetupEval(null);
     setSetupHoldProgress(0);
+    setSetupPhase("intro");
     setupHoldOkRef.current = 0;
     if (pendingNotifyRef.current) {
       pendingNotifyRef.current = false;
@@ -531,6 +608,7 @@ export function SignCamera({
     setSetupStepIndex(0);
     setSetupEval(null);
     setSetupHoldProgress(0);
+    setSetupPhase("intro");
     setupHoldOkRef.current = 0;
     setSetupActive(true);
   }, []);
@@ -728,7 +806,14 @@ export function SignCamera({
                 scene: setupSceneRef.current,
               });
               setSetupEval(evaluation);
-              if (evaluation.ok) {
+              const phase = setupPhaseRef.current;
+              if (phase === "success") {
+                setSetupHoldProgress(100);
+              } else if (phase === "intro") {
+                // Give time to read the step before filling the ring
+                setupHoldOkRef.current = 0;
+                setSetupHoldProgress(0);
+              } else if (evaluation.ok) {
                 setupHoldOkRef.current += 1;
                 const pct = Math.min(
                   100,
@@ -737,13 +822,12 @@ export function SignCamera({
                 setSetupHoldProgress(pct);
                 if (setupHoldOkRef.current >= SETUP_HOLD_FRAMES) {
                   setupHoldOkRef.current = 0;
-                  setSetupHoldProgress(0);
-                  advanceSetupRef.current();
+                  enterSetupSuccessRef.current();
                 }
               } else {
                 setupHoldOkRef.current = Math.max(
                   0,
-                  setupHoldOkRef.current - 2
+                  setupHoldOkRef.current - 1
                 );
                 setSetupHoldProgress(
                   Math.min(
@@ -969,9 +1053,11 @@ export function SignCamera({
             stepIndex={setupStepIndex}
             evaluation={setupEval}
             holdProgress={setupHoldProgress}
+            phase={setupPhase}
             modelReady={modelStatus === "ready"}
             onSkip={() => finishSetup(true)}
             onBack={() => setSetupStepIndex((i) => Math.max(0, i - 1))}
+            onContinue={() => advanceSetupRef.current()}
           />
         )}
 
