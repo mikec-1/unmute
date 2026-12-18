@@ -37,6 +37,8 @@ export async function POST(request: Request) {
       userName?: string;
       userEmail?: string;
       roomName?: string;
+      listenIdentity?: string;
+      callKind?: "live" | "demo";
     };
 
     const roomName =
@@ -55,6 +57,8 @@ export async function POST(request: Request) {
         body.userEmail ||
         process.env.DEMO_USER_EMAIL?.trim() ||
         "mike@example.com",
+      listenIdentity: body.listenIdentity?.trim() || "",
+      callKind: body.callKind === "live" ? "live" : "demo",
     });
 
     const token = new AccessToken(apiKey, apiSecret, {

@@ -243,15 +243,18 @@ async def entrypoint(ctx: JobContext) -> None:
 
     assistant = UnmuteAssistant(room=ctx.room, instructions=instructions)
 
-    listen_raw = meta.get("listenIdentity")
-    listen_identity = str(listen_raw).strip() if listen_raw else None
-    if not listen_identity:
-        listen_identity = None
+    call_kind = str(meta.get("callKind") or "demo")
+    listen_identity = str(meta.get("listenIdentity") or "").strip()
+    logger.info(
+        "dispatch call_kind=%s listen=%s",
+        call_kind,
+        listen_identity or "-",
+    )
 
     session = AgentSession(
         llm=mazed.realtime.RealtimeModel(
             voice=os.getenv("MAZED_VOICE", "derek"),
-            participant_identity=listen_identity,
+            participant_identity=listen_identity or None,
             keyterms=[
                 "Unmute",
                 "Ordination Dr. Huber",
@@ -348,22 +351,84 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_data_received(packet: rtc.DataPacket) -> None:
         asyncio.create_task(handle_control_packet(packet))
 
+    callee_ready = asyncio.Event()
+    callee_present = False
+
+    async def publish_room_event(payload: dict[str, Any]) -> None:
+        try:
+            packet = json.dumps(payload).encode("utf-8")
+            await ctx.room.local_participant.publish_data(
+                packet, reliable=True, topic="unmute.events"
+            )
+        except Exception as exc:
+            logger.warning("Failed publishing room event: %s", exc)
+
+    if listen_identity:
+
+        def on_participant_connected(participant: rtc.RemoteParticipant) -> None:
+            nonlocal callee_present
+            if participant.identity != listen_identity or callee_present:
+                return
+            callee_present = True
+            callee_ready.set()
+            asyncio.create_task(
+                publish_room_event(
+                    {"type": "callee_joined", "identity": participant.identity}
+                )
+            )
+
+        def on_participant_disconnected(participant: rtc.RemoteParticipant) -> None:
+            nonlocal callee_present
+            if participant.identity != listen_identity or not callee_present:
+                return
+            callee_present = False
+            asyncio.create_task(
+                publish_room_event(
+                    {"type": "callee_left", "identity": participant.identity}
+                )
+            )
+
+        ctx.room.on("participant_connected", on_participant_connected)
+        ctx.room.on("participant_disconnected", on_participant_disconnected)
+
+        if listen_identity in ctx.room.remote_participants:
+            callee_present = True
+            callee_ready.set()
+            await publish_room_event(
+                {"type": "callee_joined", "identity": listen_identity}
+            )
+
     await session.start(agent=assistant, room=ctx.room)
 
-    if mode == "vision":
-        await session.generate_reply(
-            instructions=(
-                f"Greet {user_name} briefly and let them know you can see their "
-                "camera and help read documents or take actions."
+    async def greet() -> None:
+        if mode == "vision":
+            await session.generate_reply(
+                instructions=(
+                    f"Greet {user_name} briefly and let them know you can see their "
+                    "camera and help read documents or take actions."
+                )
             )
-        )
-    else:
-        await session.generate_reply(
-            instructions=(
-                f"First check today's calendar if helpful, then greet the receptionist "
-                f"at {target_business} briefly on behalf of {user_name} and state the goal: {goal}"
+        else:
+            await session.generate_reply(
+                instructions=(
+                    f"First check today's calendar if helpful, then greet the receptionist "
+                    f"at {target_business} briefly on behalf of {user_name} and state the goal: {goal}"
+                )
             )
-        )
+
+    if listen_identity:
+        if (
+            not callee_ready.is_set()
+            and listen_identity in ctx.room.remote_participants
+        ):
+            callee_present = True
+            callee_ready.set()
+            await publish_room_event(
+                {"type": "callee_joined", "identity": listen_identity}
+            )
+        await callee_ready.wait()
+
+    await greet()
 
 
 if __name__ == "__main__":
