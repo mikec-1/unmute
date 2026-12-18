@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { AgentTracePanel } from "@/components/AgentTracePanel";
 import { CallPanel, type CallActionStatus } from "@/components/CallPanel";
+import { DemoLoadingScreen } from "@/components/DemoLoadingScreen";
 import { SignCamera } from "@/components/SignCamera";
 import {
   createInitialCalendarEvents,
@@ -93,6 +94,7 @@ export default function HomePage() {
   const [agentSpeaking, setAgentSpeaking] = useState(false);
   const [actionStatus, setActionStatus] = useState<CallActionStatus>("idle");
   const [pendingConfirm, setPendingConfirm] = useState<SignEvent | null>(null);
+  const [showDemoLoader, setShowDemoLoader] = useState(true);
   const speakingClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const actionClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -545,8 +547,15 @@ export default function HomePage() {
 
   const bookedCount = session.calendar.filter((c) => c.bookedByAgent).length;
 
+  const handleDemoLoaderDone = useCallback(() => {
+    setShowDemoLoader(false);
+  }, []);
+
   return (
     <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--ink)] lg:h-dvh lg:overflow-hidden">
+      {showDemoLoader && (
+        <DemoLoadingScreen onComplete={handleDemoLoaderDone} />
+      )}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[var(--panel)] px-4 py-3 sm:px-5">
         <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-5">
           <h1 className="font-display text-[1.75rem] font-bold leading-none tracking-[-0.03em] text-[var(--ink)]">
