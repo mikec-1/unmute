@@ -34,6 +34,8 @@ interface SignCameraProps {
   suggestedSigns: GestureKey[];
   busy: boolean;
   perceptCameraShared?: boolean;
+  onCameraStarted?: () => void;
+  startCameraSignal?: number;
 }
 
 const HOLD_DURATION_MS = 700;
@@ -124,6 +126,8 @@ export function SignCamera({
   suggestedSigns,
   busy,
   perceptCameraShared = false,
+  onCameraStarted,
+  startCameraSignal = 0,
 }: SignCameraProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -144,8 +148,12 @@ export function SignCamera({
   customSignsRef.current = customSigns;
   const onSignTriggerRef = useRef(onSignTrigger);
   onSignTriggerRef.current = onSignTrigger;
+  const onCameraStartedRef = useRef(onCameraStarted);
+  onCameraStartedRef.current = onCameraStarted;
 
   const [cameraOn, setCameraOn] = useState(false);
+  const cameraOnRef = useRef(false);
+  cameraOnRef.current = cameraOn;
   const [modelStatus, setModelStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
@@ -220,7 +228,7 @@ export function SignCamera({
     setHoldProgress(0);
   }, []);
 
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (notify = true) => {
     setErrorMsg(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -233,6 +241,9 @@ export function SignCamera({
         await videoRef.current.play();
       }
       setCameraOn(true);
+      if (notify) {
+        onCameraStartedRef.current?.();
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -242,6 +253,12 @@ export function SignCamera({
       setCameraOn(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (startCameraSignal > 0 && !cameraOnRef.current) {
+      void startCamera(false);
+    }
+  }, [startCameraSignal, startCamera]);
 
   // Load MediaPipe GestureRecognizer dynamically in the browser
   useEffect(() => {
@@ -460,7 +477,7 @@ export function SignCamera({
 
             <button
               type="button"
-              onClick={cameraOn ? stopCamera : startCamera}
+              onClick={() => (cameraOn ? stopCamera() : void startCamera(true))}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
                 cameraOn
                   ? "border border-stone-200/90 bg-white text-[#111110] hover:bg-stone-100"

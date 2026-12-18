@@ -75,6 +75,7 @@ export default function HomePage() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [startCameraSignal, setStartCameraSignal] = useState(0);
 
   const refreshState = useCallback(async () => {
     try {
@@ -318,6 +319,51 @@ export default function HomePage() {
     });
   };
 
+  const startPerceptSession = useCallback(async () => {
+    if (
+      !percept.configured ||
+      percept.status === "connected" ||
+      percept.status === "connecting"
+    ) {
+      return;
+    }
+    setErrorBanner(null);
+    const res = await fetch("/api/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "reset",
+        activeMode: mode,
+        targetBusiness,
+        activeGoal: goal,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      state?: SessionState;
+    };
+    if (data.state) {
+      setSession({
+        ...data.state,
+        lastGuidance: `Live call active with ${targetBusiness} — speak or sign below to steer.`,
+      });
+    }
+    await percept.connect({
+      mode,
+      targetBusiness,
+      goal,
+      userName: session.userName,
+      userEmail: session.userEmail,
+      publishCamera: mode === "vision",
+    });
+  }, [
+    percept,
+    mode,
+    targetBusiness,
+    goal,
+    session.userName,
+    session.userEmail,
+  ]);
+
   const handlePrimaryCallClick = async () => {
     if (percept.status === "connecting") return;
 
@@ -340,35 +386,10 @@ export default function HomePage() {
       return;
     }
 
+    setStartCameraSignal((n) => n + 1);
+
     if (percept.configured) {
-      setErrorBanner(null);
-      const res = await fetch("/api/state", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "reset",
-          activeMode: mode,
-          targetBusiness,
-          activeGoal: goal,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        state?: SessionState;
-      };
-      if (data.state) {
-        setSession({
-          ...data.state,
-          lastGuidance: `Live call active with ${targetBusiness} — speak or sign below to steer.`,
-        });
-      }
-      await percept.connect({
-        mode,
-        targetBusiness,
-        goal,
-        userName: session.userName,
-        userEmail: session.userEmail,
-        publishCamera: mode === "vision",
-      });
+      await startPerceptSession();
       return;
     }
 
@@ -568,6 +589,12 @@ export default function HomePage() {
             suggestedSigns={session.suggestedSigns}
             busy={busy}
             perceptCameraShared={percept.cameraShared}
+            startCameraSignal={startCameraSignal}
+            onCameraStarted={() => {
+              if (percept.configured && percept.status === "disconnected") {
+                void startPerceptSession();
+              }
+            }}
             onSignTrigger={(ev: SignEvent) => void handleSignTrigger(ev)}
             onSendWhisper={(text) => void handleUserWhisper(text)}
             onCameraSnap={(imageBase64, prompt) =>
