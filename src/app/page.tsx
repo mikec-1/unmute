@@ -240,9 +240,9 @@ export default function HomePage() {
       .then((data: { state?: SessionState }) => {
         if (data.state) {
           setSession(data.state);
-          setMode(data.state.activeMode);
-          setTargetBusiness(data.state.targetBusiness);
-          setGoal(data.state.activeGoal);
+          if (data.state.activeMode) setMode(data.state.activeMode);
+          if (data.state.targetBusiness) setTargetBusiness(data.state.targetBusiness);
+          if (data.state.activeGoal) setGoal(data.state.activeGoal);
         }
       })
       .catch(() => {
@@ -545,7 +545,7 @@ export default function HomePage() {
   );
   const shortTargetName = activePreset
     ? getPresetShortLabel(activePreset.id, targetBusiness)
-    : targetBusiness.split(" ").slice(0, 2).join(" ");
+    : (targetBusiness || "Call").split(" ").slice(0, 2).join(" ");
 
   const bookedCount = session.calendar.filter((c) => c.bookedByAgent).length;
 
