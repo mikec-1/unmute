@@ -17,8 +17,36 @@ on the laptop and in the browser you will demo with.
 
    `setup-asl` is needed once per machine. It downloads the model.
 2. Open http://localhost:3000 in Chrome.
-3. Sit so the camera sees your face, both shoulders and both hands. Use even
-   light from the front and a plain background. Nobody else in the picture.
+3. Position yourself as described below.
+
+## How to sit in front of the camera
+
+The model reads your hands, shoulders, upper body and lips. It refuses to
+guess when it cannot see both shoulders, and it pauses when it sees a second
+person.
+
+- **Framing:** from the top of your head to about your waist. Both shoulders
+  inside the picture, with a hand's width of free space on each side.
+- **Distance:** about an arm's length and a half from the laptop, roughly
+  80 to 100 cm. Stretch both arms out to the sides and forward. If a hand
+  leaves the picture, move back.
+- **Height and angle:** camera at eye level and straight ahead. Raise the
+  laptop on a box if you look down at it. Face the camera, do not turn.
+- **Centre:** your nose in the middle of the picture.
+- **Hands:** start and end every sign with both hands down, at your lap or
+  below the picture. That is how the app knows where a sign begins and ends.
+- **Light:** in front of you, from a window or lamp. No bright window or lamp
+  behind you, because your hands turn into dark shapes.
+- **Background:** plain, with nothing moving. Nobody else in the picture, not
+  even walking past behind you.
+- **Clothes:** sleeves that contrast with your hands, not skin-coloured. No
+  long sleeves over the hands. Keep hair and scarves away from the mouth.
+- **Stay put:** record the takes and do the demo from the same seat, at the
+  same distance, signing with the same hand.
+
+Quick check before recording: press **Camera**, hold both open hands next to
+your face, then stretch them out to the sides. You should see hands, face and
+both shoulders the whole time.
 
 ## Record the takes
 
