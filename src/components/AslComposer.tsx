@@ -59,18 +59,39 @@ export function AslComposer({video, active, onWord, onSeen}: {
     setSigner(localStorage.getItem(STORE + ".name") ?? "");
     void loadShared();
   }, []);
-  /** Writes this browser's takes into data/signs/<name>, where the recogniser reads them. */
-  async function publish(phrase: string) {
+  /** The takes recorded since recording was switched on. Done adds exactly these to the signer's file. */
+  const sessionRef = useRef<number[][]>([]);
+  const post = (body: object) => fetch("/api/signs", {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  }).then(r => r.ok ? r.json() as Promise<{git?: string}> : null).catch(() => null);
+  function record(phrase: string) {
+    sessionRef.current = [];
+    setArmed(phrase);
+    setNotice("");
+  }
+  /** Stops recording. The new takes go into data/signs/<name> and from there to everyone through git. */
+  async function finish() {
+    const phrase = armedRef.current;
+    if (!phrase) return;
+    const fresh = sessionRef.current;
+    if (!fresh.length) { setArmed(null); return setNotice(`No takes recorded for “${phrase}”.`); }
     const name = signer.trim().toLowerCase();
-    if (!/^[a-z0-9-]{1,30}$/.test(name)) return setNotice(`Type your name below, then press Save to branch folder. “${phrase}” is not used yet.`);
+    // Recording stays on, so the takes are not lost while the name is typed.
+    if (!/^[a-z0-9-]{1,30}$/.test(name)) return setNotice("Type your name below first, then press Done again.");
     localStorage.setItem(STORE + ".name", name);
-    const sent = await fetch("/api/signs", {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({name, takes: taughtRef.current}),
-    }).catch(() => null);
-    if (!sent?.ok) return setNotice("Could not save into data/signs. Use Export my takes and commit the file.");
+    setArmed(null);
+    sessionRef.current = [];
+    setNotice(`Saving ${fresh.length} take${fresh.length > 1 ? "s" : ""} of “${phrase}”…`);
+    const saved = await post({name, takes: {[phrase]: fresh}});
+    if (!saved) return setNotice("Could not save into data/signs. Use Export my takes and commit the file.");
     await loadShared();
-    setNotice(`Saved to data/signs/${name}. Commit that folder to share it.`);
+    setNotice(`“${phrase}”: ${fresh.length} new take${fresh.length > 1 ? "s" : ""} saved, ${saved.git ?? "not shared"}.`);
+  }
+  async function getLatest() {
+    setNotice("Getting everyone's signs…");
+    const done = await post({sync: true});
+    await loadShared();
+    setNotice(done ? `Signs ${done.git}.` : "Could not reach git from here.");
   }
   const [newWord, setNewWord] = useState("");
   /** A new word gets a button at once and recording starts for it. */
@@ -80,8 +101,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
     const known = allPhrases(shared, taught).find(p => p.toLowerCase() === word.toLowerCase());
     if (!known) saveTaught({...taughtRef.current, [word]: []});
     setNewWord("");
-    setArmed(known ?? word);
-    setNotice("");
+    record(known ?? word);
   }
   function exportTakes() {
     const name = signer.trim().toLowerCase();
@@ -123,6 +143,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
       if (phrase) {
         // Recording stays on, so the signer can do all takes without touching the laptop.
         const takes = [...(taughtRef.current[phrase] ?? []), sample].slice(-MAX_TAKES);
+        sessionRef.current.push(sample);
         saveTaught({...taughtRef.current, [phrase]: takes});
         onSeenRef.current(phrase, `Saved take ${takes.length}`);
         setStatus("ready");
@@ -146,7 +167,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
 
   const glass = "border border-white/20 bg-black/30";
   const open = showTrainer || armed !== null;
-  const armedTakes = armed === null ? 0 : taught[armed]?.length ?? 0;
+  const armedTakes = armed === null ? 0 : sessionRef.current.length;
   const trained = Object.keys(shared).filter(p => shared[p].length >= MIN_TAKES);
   // Tracking problems must stay visible, so an old notice only shows while the engine is idle.
   const line = status === "ready" || status === "retry" || status === "off"
@@ -156,7 +177,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
     <div className="relative text-xs text-white">
       <button type="button" aria-expanded={open}
         className="inline-flex items-center border border-white/20 px-2 py-1 font-medium text-white/70 transition hover:text-white aria-expanded:border-white aria-expanded:bg-white aria-expanded:text-[var(--booth)]"
-        onClick={() => { setArmed(null); setShowTrainer(!open); }}>
+        onClick={() => { if (armed) void finish(); setShowTrainer(armed ? false : !open); }}>
         {open ? "Close" : "Teach a sign"}
       </button>
       {open && (
@@ -175,11 +196,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
             {armed === null
               ? <button type="button" className={`${glass} px-3 font-semibold hover:bg-white/10`} onClick={addWord}>Record</button>
               : <button type="button" className="border border-white bg-red-600/80 px-3 font-semibold"
-                  onClick={() => {
-                    if (armedTakes) void publish(armed);
-                    else setNotice(`No takes recorded for “${armed}”.`);
-                    setArmed(null);
-                  }}>Done</button>}
+                  onClick={() => void finish()}>Done</button>}
           </div>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Teach signs">
             {allPhrases(shared, taught).map(phrase => {
@@ -188,7 +205,11 @@ export function AslComposer({video, active, onWord, onSeen}: {
                 <span key={phrase} className="flex">
                   <button type="button" aria-pressed={armed === phrase} title={`Record more takes of “${phrase}”`}
                     className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-red-600/70`}
-                    onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
+                    onClick={() => {
+                      if (armed === phrase) void finish();
+                      else if (armed) setNotice(`Press Done for “${armed}” first.`);
+                      else record(phrase);
+                    }}>
                     {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
                   </button>
                   {taught[phrase] && (
@@ -214,7 +235,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
             <input aria-label="Your name for the export file" placeholder="your name" value={signer} maxLength={30}
               className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/50`}
               onChange={e => setSigner(e.target.value)} />
-            <button type="button" className={`${glass} px-2 py-1`} onClick={() => void publish("It")}>Save to branch folder</button>
+            <button type="button" className={`${glass} px-2 py-1`} onClick={() => void getLatest()}>Get latest signs</button>
             <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
           </div>
         </div>
