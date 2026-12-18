@@ -1,3 +1,4 @@
+// deslop-ignore-file 15 — emoji in agent instructions name a gesture
 import OpenAI from "openai";
 import { DEFAULT_CUSTOM_SIGNS, getTodayISO, getTomorrowISO } from "./presets";
 import {
@@ -93,7 +94,7 @@ RULES:
 3. Return ONLY valid JSON (no markdown fences) with this exact shape:
 {
   "spokenReply": "What you say out loud to the receptionist (or aloud to a blind user in vision mode). Keep natural, concise (1-3 sentences).",
-  "guidanceForUser": "High-contrast 1-2 line status & prompt shown to the non-verbal/deaf user (e.g. '2 PM CONFLICTS with Lecture. 5 PM is FREE! Show 5 or 👍 to book 5 PM.')",
+  "guidanceForUser": "High-contrast 1-2 line status & prompt shown to the non-verbal/deaf user (e.g. '2 PM CONFLICTS with Lecture. 5 PM is FREE! Show 5 or thumbs-up to book 5 PM.')",
   "suggestedSigns": ["Fingers_5", "Thumb_Up", "Thumb_Down"],
   "tone": "neutral" | "question" | "conflict" | "confirmed"
 }`;
@@ -115,7 +116,7 @@ export async function runGrokAgent(req: AgentRequest): Promise<AgentResponse> {
   if (req.inputType === "start_call") {
     addMessage({
       speaker: "system",
-      text: `Starting call with ${state.targetBusiness} — Goal: ${state.activeGoal}`,
+      text: `Starting call with ${state.targetBusiness}. Goal: ${state.activeGoal}`,
       tone: "neutral",
     });
   } else if (req.inputType === "receptionist_speech") {
@@ -158,7 +159,7 @@ export async function runGrokAgent(req: AgentRequest): Promise<AgentResponse> {
   const apiKey = process.env.XAI_API_KEY?.trim();
   if (!apiKey) {
     const fallbackReply =
-      "XAI_API_KEY is missing in .env.local — add your Grok API key so the autonomous agent can reason and execute tools live.";
+      "XAI_API_KEY is missing in .env.local. Add your Grok API key so the agent can book and confirm.";
     addMessage({
       speaker: "agent",
       text: fallbackReply,
@@ -273,8 +274,8 @@ ${recentTranscript || "(Call just started)"}`;
 
   const fallback: AgentResponse = {
     spokenReply: "One moment please while I confirm the details.",
-    guidanceForUser: "Agent hit max tool steps — try confirming with 👍 or typing a whisper.",
-    suggestedSigns: ["Thumb_Up", "Open_Palm"],
+    guidanceForUser: "Agent hit max tool steps. Confirm with thumbs-up, or type a whisper.",
+    suggestedSigns: ["Thumb_Up", "Closed_Fist"],
     tone: "neutral",
     toolsExecuted,
   };

@@ -1,12 +1,53 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: dark;
+@theme inline {
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-serif), ui-serif, Georgia, serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+:root {
+  color-scheme: light;
+  --canvas: #faf9f6;
+  --surface: #ffffff;
+  --surface-recessed: #f3f1ec;
+  --ink: #141413;
+  --ink-muted: #63615c;
+  --hairline: rgba(20, 20, 19, 0.08);
+}
+
+html,
 body {
-  background-color: #09090b;
-  color: #f4f4f5;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, sans-serif;
+  background-color: var(--canvas);
+  color: var(--ink);
+}
+
+/* Subtle warm alabaster radial studio ambient wash */
+.studio-ambient {
+  background-image:
+    radial-gradient(60% 45% at 20% 0%, rgba(217, 198, 165, 0.16) 0%, transparent 70%),
+    radial-gradient(50% 40% at 85% 5%, rgba(167, 201, 184, 0.14) 0%, transparent 65%);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Refined minimal scrollbars */
+.studio-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(20, 20, 19, 0.12);
+  border-radius: 9999px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 20, 19, 0.24);
 }

@@ -1,12 +1,12 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
   Calendar,
   CheckCircle2,
   Download,
   Mail,
-  Wrench,
 } from "lucide-react";
 import type {
   CalendarEvent,
@@ -54,145 +54,209 @@ export function AgentTracePanel({
   emails,
 }: AgentTracePanelProps) {
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Activity className="h-5 w-5 text-sky-400" />
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-zinc-200">
-            Autonomous Agent Actions
-          </h2>
+    <motion.section
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+      className="flex flex-col gap-5 rounded-3xl border border-stone-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_32px_-16px_rgba(20,20,19,0.1)]"
+    >
+      {/* 1. Live Schedule */}
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Calendar className="h-4 w-4 text-[#141413]" />
+            <h2 className="text-sm font-semibold tracking-tight text-[#141413]">
+              Live Schedule
+            </h2>
+          </div>
+          <span className="tabular-nums rounded-full bg-[#F3F1EC] px-2 py-0.5 font-mono text-[10px] font-medium text-[#63615C]">
+            {calendar.length} slots
+          </span>
         </div>
-        <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-medium text-zinc-300">
-          {toolTraces.length} tool call{toolTraces.length === 1 ? "" : "s"}
-        </span>
+
+        <div className="studio-scroll max-h-56 space-y-2 overflow-y-auto pr-0.5">
+          <AnimatePresence initial={false}>
+            {calendar.map((ev) => (
+              <motion.div
+                key={ev.id}
+                layout
+                initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className={`flex items-start justify-between gap-2.5 rounded-2xl border p-3 transition-colors ${
+                  ev.bookedByAgent
+                    ? "border-emerald-200 bg-emerald-50/75"
+                    : "border-stone-200/70 bg-[#FAF9F6]"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    {ev.bookedByAgent ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    ) : (
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-stone-400" />
+                    )}
+                    <p className="truncate text-xs font-semibold text-[#141413]">
+                      {ev.title}
+                    </p>
+                  </div>
+                  <p className="tabular-nums mt-1 font-mono text-[11px] text-[#63615C]">
+                    {ev.date} · {ev.startTime}–{ev.endTime}
+                  </p>
+                  {ev.location && (
+                    <p className="mt-0.5 truncate text-[11px] text-[#63615C]">
+                      {ev.location}
+                    </p>
+                  )}
+                  {ev.bookedByAgent && (
+                    <span className="mt-1.5 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      Booked by Unmute
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => downloadIcs(ev)}
+                  title="Download .ics calendar invite"
+                  className="shrink-0 rounded-xl border border-stone-200 bg-white p-2 text-[#63615C] transition hover:border-stone-300 hover:text-[#141413]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </button>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </div>
       </div>
 
-      {/* Live Tool Execution Trace */}
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
-          <Wrench className="h-3.5 w-3.5 text-sky-400" />
-          <span>Grok Tool Trace</span>
+      <hr className="border-stone-200/70" />
+
+      {/* 2. Confirmation Mail */}
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Mail className="h-4 w-4 text-[#141413]" />
+            <h2 className="text-sm font-semibold tracking-tight text-[#141413]">
+              Confirmation Mail
+            </h2>
+          </div>
+          {emails.length > 0 && (
+            <span className="tabular-nums rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
+              {emails.length}
+            </span>
+          )}
         </div>
 
-        <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
+        <div className="studio-scroll max-h-40 space-y-2 overflow-y-auto pr-0.5">
+          {emails.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] px-3 py-3 text-xs text-[#63615C]">
+              Confirmation email appears here automatically once a slot is
+              booked.
+            </p>
+          ) : (
+            <AnimatePresence initial={false}>
+              {emails.map((em) => (
+                <motion.div
+                  key={em.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="rounded-2xl border border-stone-200/80 bg-[#FAF9F6] p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-semibold text-[#141413]">
+                      {em.subject}
+                    </p>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        em.provider === "resend" && em.status === "sent"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-stone-200/80 text-[#63615C]"
+                      }`}
+                    >
+                      {em.provider === "resend" ? em.status : "Preview"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 font-mono text-[10px] text-[#63615C]">
+                    To: {em.to}
+                  </p>
+                  <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-[11px] leading-relaxed text-[#63615C]">
+                    {em.body}
+                  </p>
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          )}
+        </div>
+      </div>
+
+      <hr className="border-stone-200/70" />
+
+      {/* 3. Autonomous Tool Activity */}
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-[#141413]" />
+            <h2 className="text-sm font-semibold tracking-tight text-[#141413]">
+              Agent Activity
+            </h2>
+          </div>
+          <span className="tabular-nums rounded-full bg-[#F3F1EC] px-2 py-0.5 font-mono text-[10px] font-medium text-[#63615C]">
+            {toolTraces.length} {toolTraces.length === 1 ? "call" : "calls"}
+          </span>
+        </div>
+
+        <div className="studio-scroll max-h-52 space-y-2 overflow-y-auto pr-0.5">
           {toolTraces.length === 0 ? (
-            <p className="text-xs text-zinc-500">
-              Tool calls (`lookup_business`, `check_calendar`,
-              `book_calendar_event`, `send_confirmation_email`) appear here live.
+            <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] px-3 py-3 text-xs text-[#63615C]">
+              Live tool executions (calendar checks, bookings, coaching cues)
+              stream here.
             </p>
           ) : (
             [...toolTraces].reverse().map((trace) => (
               <details
                 key={trace.id}
-                className="rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-2 text-xs"
+                className="group rounded-2xl border border-stone-200/70 bg-[#FAF9F6] px-3 py-2 text-xs transition hover:border-stone-300"
               >
-                <summary className="flex cursor-pointer items-center justify-between gap-2 font-medium text-zinc-200">
-                  <span className="flex items-center gap-1.5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
                     <span
-                      className={`h-2 w-2 rounded-full ${
+                      className={`h-2 w-2 shrink-0 rounded-full ${
                         trace.status === "success"
-                          ? "bg-emerald-400"
-                          : "bg-rose-400"
+                          ? "bg-emerald-500"
+                          : "bg-rose-500"
                       }`}
                     />
-                    <code>{trace.toolName}</code>
+                    <code className="truncate font-mono text-[11px] font-medium text-[#141413]">
+                      {trace.toolName}
+                    </code>
                   </span>
-                  <span className="text-[10px] text-zinc-500">
+                  <span className="tabular-nums shrink-0 font-mono text-[10px] text-[#63615C]">
                     {trace.durationMs}ms
                   </span>
                 </summary>
-                <div className="mt-2 space-y-1 text-[11px] text-zinc-400">
-                  <p className="font-semibold text-zinc-300">Args:</p>
-                  <pre className="overflow-x-auto rounded bg-zinc-950 p-1.5 text-[10px]">
-                    {JSON.stringify(trace.args, null, 2)}
-                  </pre>
-                  <p className="font-semibold text-zinc-300">Result:</p>
-                  <pre className="overflow-x-auto rounded bg-zinc-950 p-1.5 text-[10px]">
-                    {JSON.stringify(trace.result, null, 2)}
-                  </pre>
+                <div className="mt-2.5 space-y-2 border-t border-stone-200/70 pt-2">
+                  <div>
+                    <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#63615C]">
+                      Args
+                    </p>
+                    <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/70 bg-white p-2 font-mono text-[10px] text-[#141413]">
+                      {JSON.stringify(trace.args, null, 2)}
+                    </pre>
+                  </div>
+                  <div>
+                    <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#63615C]">
+                      Result
+                    </p>
+                    <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/70 bg-white p-2 font-mono text-[10px] text-[#141413]">
+                      {JSON.stringify(trace.result, null, 2)}
+                    </pre>
+                  </div>
                 </div>
               </details>
             ))
           )}
         </div>
       </div>
-
-      {/* Calendar Schedule & Agent Bookings */}
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
-          <Calendar className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Live Calendar</span>
-        </div>
-        <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
-          {calendar.map((ev) => (
-            <div
-              key={ev.id}
-              className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs ${
-                ev.bookedByAgent
-                  ? "border-emerald-500/50 bg-emerald-500/10"
-                  : "border-zinc-800 bg-zinc-900/70"
-              }`}
-            >
-              <div>
-                <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
-                  {ev.bookedByAgent && (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  )}
-                  <span>{ev.title}</span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-zinc-400">
-                  {ev.date} • {ev.startTime}–{ev.endTime}
-                  {ev.location ? ` • ${ev.location}` : ""}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => downloadIcs(ev)}
-                title="Download .ics calendar invite"
-                className="shrink-0 rounded-md border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 hover:bg-zinc-800"
-              >
-                <Download className="h-3 w-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Confirmation Emails */}
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3">
-        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
-          <Mail className="h-3.5 w-3.5 text-violet-400" />
-          <span>Confirmation Emails</span>
-        </div>
-        <div className="max-h-36 space-y-2 overflow-y-auto pr-1">
-          {emails.length === 0 ? (
-            <p className="text-xs text-zinc-500">
-              No emails sent yet. Once booked, Grok sends a confirmation
-              automatically.
-            </p>
-          ) : (
-            emails.map((em) => (
-              <div
-                key={em.id}
-                className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-2.5 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-violet-200">
-                    {em.subject}
-                  </span>
-                  <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] uppercase text-zinc-300">
-                    {em.provider === "resend" ? em.status : "demo preview"}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-zinc-400">To: {em.to}</p>
-                <p className="mt-1 whitespace-pre-line text-[11px] text-zinc-300">
-                  {em.body}
-                </p>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </section>
+    </motion.section>
   );
 }

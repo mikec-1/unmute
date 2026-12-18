@@ -290,6 +290,13 @@ export function useLiveKitPercept({
     [publishControl]
   );
 
+  const sendReceptionistText = useCallback(
+    async (text: string) => {
+      return publishControl({ type: "receptionist_text", text });
+    },
+    [publishControl]
+  );
+
   const sendMode = useCallback(
     async (mode: AppMode) => {
       return publishControl({ type: "mode", mode });
@@ -330,6 +337,7 @@ export function useLiveKitPercept({
     disconnect,
     sendSign,
     sendWhisper,
+    sendReceptionistText,
     sendMode,
     toggleMic,
     setCameraSharing,
