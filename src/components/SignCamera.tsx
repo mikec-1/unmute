@@ -42,13 +42,18 @@ import {
 } from "@/lib/cameraSetup";
 import {
   GESTURE_META,
-  detectHeadMotion,
   detectWaveMotion,
   evaluateAttention,
   mapMediaPipeToGestureKey,
   smoothGestureWindow,
   type AttentionReason,
 } from "@/lib/gestureUtils";
+import {
+  detectHeadYesNo,
+  HEAD_WINDOW_MS,
+  stdDev,
+  type HeadSample,
+} from "@/lib/headMotion";
 import type {
   AppMode,
   CustomSignMap,
@@ -76,6 +81,8 @@ interface SignCameraProps {
 // The team recognises only the trained signs in data/signs. The ready-made shortcut gestures
 // (thumbs, numbers, wave, head nod) stay in the code for the camera setup and are off in a call.
 const SHORTCUTS_ENABLED = false;
+// Head nod = Yes and head shake = No stay on in a call, only while no hand is in view.
+const HEAD_YES_NO = true;
 const HOLD_DURATION_MS = 950;
 const COOLDOWN_MS = 2600;
 const HOLD_GRACE_MS = 260;
@@ -500,10 +507,15 @@ export function SignCamera({
   onSignTriggerRef.current = onSignTrigger;
   const onCameraStartedRef = useRef(onCameraStarted);
   onCameraStartedRef.current = onCameraStarted;
-  // Where the wrist was when a shortcut hold began: a shortcut needs a still hand, a trained sign moves.
-  const holdOriginRef = useRef({ x: 0, y: 0 });
   // The last trained sign that was recognised or recorded, shown in the same overlay as the shortcuts.
-  const [signSeen, setSignSeen] = useState<{ label: string; detail: string; id: number } | null>(null);
+  const [signSeen, setSignSeen] = useState<{
+    label: string;
+    detail: string;
+    percent: number;
+    id: number;
+  } | null>(null);
+  // Closest trained phrase while the hands are still up. The ring shows this, not hold time.
+  const [liveMatch, setLiveMatch] = useState<{ phrase: string; percent: number } | null>(null);
 
   const [cameraOn, setCameraOn] = useState(false);
   const cameraOnRef = useRef(false);
@@ -513,7 +525,10 @@ export function SignCamera({
   >("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [liveGesture, setLiveGesture] = useState<GestureKey | null>(null);
-  const [holdProgress, setHoldProgress] = useState(0);
+  // Hold time still decides when a shortcut fires. It is not the number on the ring.
+  const [, setHoldProgress] = useState(0);
+  // MediaPipe score for the shortcut on screen. Hold time still decides when it fires.
+  const [gestureScore, setGestureScore] = useState(0);
   const [relayedToast, setRelayedToast] = useState<{
     label: string;
     id: number;
@@ -534,7 +549,7 @@ export function SignCamera({
     yaws: number[];
     pitches: number[];
   }>({ faces: [], lights: [], hands: [], yaws: [], pitches: [] });
-  const headHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
+  const headHistoryRef = useRef<HeadSample[]>([]);
   const wristHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>(
     []
   );
@@ -708,6 +723,8 @@ export function SignCamera({
           draft.pitches.length > 0
             ? avg(draft.pitches, 0.5)
             : undefined,
+        yawNoise: stdDev(draft.yaws),
+        pitchNoise: stdDev(draft.pitches),
         handBox: {
           x0: Math.max(0, minHandX - 0.2),
           x1: Math.min(1, maxHandX + 0.2),
@@ -963,87 +980,18 @@ export function SignCamera({
         if (cancelled) return;
         const video = videoRef.current;
         const recognizer = recognizerRef.current;
-        const isSetup = setupActiveRef.current;
-        const needsRecognizer = isSetup || SHORTCUTS_ENABLED;
-        const needsAttentionOnly =
-          mode === "call" &&
-          !isSetup &&
-          !SHORTCUTS_ENABLED &&
-          attentionGateOnRef.current &&
-          Boolean(faceDetectorRef.current);
 
         if (
           video &&
+          recognizer &&
           video.readyState >= 2 &&
-          (needsRecognizer || needsAttentionOnly) &&
-          (!needsRecognizer || Boolean(recognizer))
+          (setupActive || SHORTCUTS_ENABLED || HEAD_YES_NO)
         ) {
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
             const now = performance.now();
-            const activeCalibration = calibrationRef.current;
-
-            if (!needsRecognizer) {
-              frameCountRef.current += 1;
-              const faceDetector = faceDetectorRef.current;
-              if (
-                faceDetector &&
-                (frameCountRef.current === 1 || frameCountRef.current % 2 === 0)
-              ) {
-                try {
-                  const faceRes = withSilencedTfliteInfo(() =>
-                    faceDetector.detectForVideo(video, now)
-                  );
-                  const det = faceRes.detections[0];
-                  const box = det?.boundingBox;
-                  const face = box
-                    ? faceFromBoundingBox(box, video.videoWidth, video.videoHeight)
-                    : null;
-
-                  const att = evaluateAttention({
-                    face,
-                    keypoints: det?.keypoints,
-                    neutralYaw: activeCalibration?.neutralYaw,
-                    neutralPitch: activeCalibration?.neutralPitch,
-                  });
-                  const at = attentionTimingRef.current;
-                  if (att.attentive) {
-                    at.lastAttentiveAt = now;
-                    if (at.firstAttentiveAt === 0) at.firstAttentiveAt = now;
-                    if (
-                      !at.locked &&
-                      now - at.firstAttentiveAt >= ATTENTION_REGAIN_MS
-                    ) {
-                      at.locked = true;
-                      at.reason = "looking";
-                      setAttentionLocked(true);
-                      setAttentionReason("looking");
-                    }
-                  } else {
-                    at.firstAttentiveAt = 0;
-                    if (
-                      at.locked &&
-                      now - at.lastAttentiveAt >= ATTENTION_LOST_MS
-                    ) {
-                      at.locked = false;
-                      at.reason = att.reason;
-                      setAttentionLocked(false);
-                      setAttentionReason(att.reason);
-                    } else if (!at.locked && at.reason !== att.reason) {
-                      at.reason = att.reason;
-                      setAttentionReason(att.reason);
-                    }
-                  }
-                } catch {
-                  // ignore occasional face detector frame glitch
-                }
-              }
-              rafRef.current = requestAnimationFrame(detectLoop);
-              return;
-            }
-
             const res = withSilencedTfliteInfo(() =>
-              recognizer!.recognizeForVideo(video, now)
+              recognizer.recognizeForVideo(video, now)
             );
             const topGesture = res.gestures?.[0]?.[0];
             const landmarks = res.landmarks?.[0];
@@ -1051,6 +999,7 @@ export function SignCamera({
               res.handednesses?.[0]?.[0]?.categoryName === "Left"
                 ? "Left"
                 : "Right";
+            const activeCalibration = calibrationRef.current;
             const confThreshold = activeCalibration?.adaptedConfidence ?? 0.45;
 
             let detected = mapMediaPipeToGestureKey(
@@ -1061,7 +1010,9 @@ export function SignCamera({
               handedness
             );
 
-            if (isSetup) {
+            if (!SHORTCUTS_ENABLED && !setupActiveRef.current) detected = null;
+
+            if (setupActiveRef.current) {
               setupSceneTickRef.current += 1;
               const needsScene =
                 setupStepIdRef.current === "light" ||
@@ -1223,18 +1174,24 @@ export function SignCamera({
                     }
                   }
 
-                  if (face) {
+                  // Only frames where the eyes, nose and mouth were found (the fallbacks report yaw 1 or pitch 1).
+                  if (
+                    face &&
+                    (det?.keypoints?.length ?? 0) >= 4 &&
+                    Math.abs(att.yaw) < 1 &&
+                    att.pitch < 1
+                  ) {
                     headHistoryRef.current.push({
-                      x: face.centerX,
-                      y: face.centerY,
+                      yaw: att.yaw,
+                      pitch: att.pitch,
                       t: now,
                     });
                     headHistoryRef.current = headHistoryRef.current.filter(
-                      (p) => now - p.t <= 1000
+                      (p) => now - p.t <= HEAD_WINDOW_MS
                     );
-                    latestHeadMotion = detectHeadMotion(
+                    latestHeadMotion = detectHeadYesNo(
                       headHistoryRef.current,
-                      activeCalibration?.faceHeight ?? face.height
+                      activeCalibration ?? undefined
                     );
                   } else {
                     headHistoryRef.current = [];
@@ -1256,6 +1213,7 @@ export function SignCamera({
                 hs.gesture = null;
                 hs.lastSeenAt = 0;
                 setLiveGesture(null);
+                setGestureScore(0);
                 setHoldProgress(0);
               } else {
                 let hm: HandMetrics | null = null;
@@ -1273,6 +1231,7 @@ export function SignCamera({
 
                 let wavedNow = false;
                 if (
+                  SHORTCUTS_ENABLED &&
                   inZone &&
                   landmarks &&
                   landmarks.length >= 21 &&
@@ -1299,6 +1258,7 @@ export function SignCamera({
                       gestureWindowRef.current = [];
                       setHoldProgress(0);
                       setLiveGesture("Open_Palm");
+                      setGestureScore(Math.round((topGesture?.score ?? 0) * 100));
                       const meaning =
                         customSignsRef.current.Open_Palm ||
                         GESTURE_META.Open_Palm.shortLabel;
@@ -1321,6 +1281,7 @@ export function SignCamera({
 
                 if (
                   latestHeadMotion &&
+                  (SHORTCUTS_ENABLED || !landmarks?.length) &&
                   now - hs.lastFiredAt >= COOLDOWN_MS
                 ) {
                   hs.lastFiredAt = now;
@@ -1330,9 +1291,22 @@ export function SignCamera({
                   gestureWindowRef.current = [];
                   setHoldProgress(0);
                   setLiveGesture(latestHeadMotion);
+                  setGestureScore(Math.round((topGesture?.score ?? 0) * 100));
                   const meaning =
                     customSignsRef.current[latestHeadMotion] ||
                     GESTURE_META[latestHeadMotion].shortLabel;
+                  // Same overlay and 2.4 s as a trained sign.
+                  const seenId = Date.now();
+                  setSignSeen({
+                    label: meaning,
+                    detail: latestHeadMotion === "Head_Nod" ? "Head nod" : "Head shake",
+                    percent: 100,
+                    id: seenId,
+                  });
+                  setTimeout(
+                    () => setSignSeen((s) => (s?.id === seenId ? null : s)),
+                    2400
+                  );
                   setRelayedToast({
                     label: CLEAN_LABELS[latestHeadMotion],
                     id: Date.now(),
@@ -1363,6 +1337,7 @@ export function SignCamera({
                   setHoldProgress(0);
                 } else if (stableDetected) {
                   setLiveGesture(stableDetected);
+                  setGestureScore(Math.round((topGesture?.score ?? 0) * 100));
                   if (now - hs.lastFiredAt < COOLDOWN_MS) {
                     setHoldProgress(0);
                   } else if (hs.gesture === stableDetected) {
@@ -1408,6 +1383,7 @@ export function SignCamera({
                   hs.gesture = null;
                   hs.lastSeenAt = 0;
                   setLiveGesture(null);
+                  setGestureScore(0);
                   setHoldProgress(0);
                 }
               }
@@ -1480,8 +1456,35 @@ export function SignCamera({
     setWhisperText("");
   };
 
+  const confidence =
+    mode === "call" && cameraOn && !setupActive
+      ? liveMatch
+        ? {
+            label: liveMatch.phrase,
+            detail: "Closest phrase",
+            percent: liveMatch.percent,
+          }
+        : signSeen
+          ? {
+              label: signSeen.label,
+              detail: signSeen.detail,
+              percent: signSeen.percent,
+            }
+          : liveGesture
+            ? {
+                label: CLEAN_LABELS[liveGesture],
+                detail: customSigns[liveGesture] || "Recognition confidence",
+                percent: gestureScore,
+              }
+            : {
+                label: "No sign",
+                detail: "Recognition confidence",
+                percent: 0,
+              }
+      : null;
+  const ringPercent = confidence && confidence.percent > 0 ? confidence.percent : 0;
   const ringOffset =
-    RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
+    RING_CIRCUMFERENCE - (ringPercent / 100) * RING_CIRCUMFERENCE;
 
   return (
     <aside className="relative flex h-full min-h-[70vh] flex-col bg-[var(--booth)] text-white lg:min-h-0">
@@ -1511,41 +1514,18 @@ export function SignCamera({
             <AslComposer
               video={videoRef}
               active={cameraOn}
-              onSeen={(label, detail) => {
-                if (
-                  attentionGateOnRef.current &&
-                  faceDetectorRef.current &&
-                  !attentionTimingRef.current.locked &&
-                  !/\b(saved|take)\b/i.test(detail)
-                ) {
-                  return;
-                }
+              connected={connected}
+              onSeen={(label, detail, percent) => {
                 const id = Date.now();
-                setSignSeen({ label, detail, id });
+                setLiveMatch(null);
+                setSignSeen({ label, detail, percent, id });
                 // Same 2.4 s as the "Relayed" toast on main.
                 setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
               }}
+              onLive={(phrase, percent) => {
+                setLiveMatch(phrase ? { phrase, percent } : null);
+              }}
               onWord={(word) => {
-                if (
-                  attentionGateOnRef.current &&
-                  faceDetectorRef.current &&
-                  !attentionTimingRef.current.locked
-                ) {
-                  const id = Date.now();
-                  setSignSeen({
-                    label: "Paused · Look at camera",
-                    detail: `Ignored "${word}" while looking away`,
-                    id,
-                  });
-                  setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
-                  return;
-                }
-                // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
-                if (
-                  /^(hi|goodbye)$/i.test(word) &&
-                  performance.now() - holdStateRef.current.lastFiredAt < 2500
-                )
-                  return;
                 // A confident trained sign is spoken at once, like a shortcut gesture.
                 setRelayedToast({ label: word, id: Date.now() });
                 onSendWhisper(word);
@@ -1719,6 +1699,7 @@ export function SignCamera({
 
           {cameraOn &&
             !setupActive &&
+            SHORTCUTS_ENABLED &&
             mode === "call" &&
             attentionGateOn &&
             modelStatus === "ready" && (
@@ -1767,41 +1748,32 @@ export function SignCamera({
         </AnimatePresence>
 
         <AnimatePresence>
-          {signSeen && mode === "call" && !setupActive && (
+          {confidence && (
             <motion.div
-              key="sign-seen"
+              key="recognition-confidence"
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
               role="status"
-              className="absolute inset-x-0 bottom-0 z-20 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
-            >
-              <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
-                {signSeen.label}
-              </p>
-              <p className="truncate text-xs text-white/60">{signSeen.detail}</p>
-            </motion.div>
-          )}
-          {liveGesture && !signSeen && mode === "call" && !setupActive && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.15 }}
-              className="absolute inset-x-0 bottom-11 z-10 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+              className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
             >
               <div className="min-w-0">
                 <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
-                  {CLEAN_LABELS[liveGesture]}
+                  {confidence.label}
                 </p>
-                <p className="truncate text-xs text-white/60">
-                  {customSigns[liveGesture]}
-                </p>
+                <p className="truncate text-xs text-white/60">{confidence.detail}</p>
               </div>
 
-              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
-                <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36">
+              <div
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center"
+                aria-label={
+                  confidence.percent < 0
+                    ? confidence.detail
+                    : `${confidence.label} ${confidence.percent}% confidence`
+                }
+              >
+                <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36" aria-hidden>
                   <circle
                     cx="18"
                     cy="18"
@@ -1824,7 +1796,7 @@ export function SignCamera({
                   />
                 </svg>
                 <span className="tabular-nums absolute font-mono text-[9px] font-medium text-white">
-                  {Math.round(holdProgress)}%
+                  {confidence.percent < 0 ? "—" : `${confidence.percent}%`}
                 </span>
               </div>
             </motion.div>

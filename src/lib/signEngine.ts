@@ -8,8 +8,13 @@ import { SignCutter, frameFeatures } from "./signMatcher";
 export type EngineEvent = "ready" | "signing" | "retry" | "framing" | "error";
 /** Called with an event, or with a finished sign sample (see signMatcher.toSample). */
 export type EngineReport = (event: EngineEvent, sample?: number[]) => void;
+/** In-progress sample while the hands are up, or null once the sign ends. */
+export type LiveSample = (sample: number[] | null) => void;
 
-const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm";
+/** How often to emit a partial sample. Full matching every frame is unnecessary. */
+const LIVE_MATCH_MS = 160;
+
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"; // same version as the installed package
 const MODEL =
   "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task";
 
@@ -29,6 +34,8 @@ export async function startSignEngine(
   signal: AbortSignal,
   /** Asked every frame: draw the tracked points over the video or not. */
   showPoints: () => boolean = () => true,
+  /** Partial sign, about every LIVE_MATCH_MS, so the camera can show matchPercent live. */
+  onPartial: LiveSample = () => {},
 ): Promise<void> {
   const vision = await import("@mediapipe/tasks-vision");
   const fileset = await vision.FilesetResolver.forVisionTasks(WASM);
@@ -51,6 +58,8 @@ export async function startSignEngine(
   let raf = 0;
   let lastTime = -1;
   let framed = true;
+  let lastPartial = 0;
+  let partialOpen = false;
   signal.addEventListener("abort", () => {
     cancelAnimationFrame(raf);
     canvas.remove();
@@ -97,6 +106,20 @@ export async function startSignEngine(
     if (cut === "start") report("signing");
     else if (cut === "short") report("retry");
     else if (cut) report("ready", cut);
+
+    if (cutter.signing) {
+      if (now - lastPartial >= LIVE_MATCH_MS) {
+        lastPartial = now;
+        const preview = cutter.preview();
+        if (preview) {
+          partialOpen = true;
+          try { onPartial(preview); } catch { /* live percent is display-only */ }
+        }
+      }
+    } else if (partialOpen) {
+      partialOpen = false;
+      try { onPartial(null); } catch { /* live percent is display-only */ }
+    }
   };
   report("ready");
   tick();
