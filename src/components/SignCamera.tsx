@@ -457,356 +457,320 @@ export function SignCamera({
     RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
 
   return (
-    <aside className="flex h-full flex-col justify-between gap-4 bg-[#F7F6F3] p-5">
-      {/* Top Group: Header + Camera + Relay Keys */}
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto studio-scroll pr-0.5">
-        {/* Minimal Pane Header */}
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6B6963]">
-              You · Silent Relay
-            </p>
-            <p className="text-xs text-[#6B6963]">
-              {mode === "vision"
-                ? "Show documents, cards, or medicine to the lens"
-                : "Sign or tap below — Unmute speaks it aloud"}
-            </p>
-          </div>
+    <aside className="relative flex h-full min-h-0 flex-col bg-[var(--booth)] text-white">
+      <div
+        className={`h-1 shrink-0 ${cameraOn ? "bg-[var(--tally)]" : "bg-transparent"}`}
+        aria-hidden
+      />
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--booth-lift)] px-3 py-2">
+        <div className="min-w-0">
+          <p className="font-display text-base font-semibold tracking-tight">
+            You
+          </p>
+          <p className="truncate text-[11px] text-[var(--line)]">
+            {mode === "vision" ? "Vision" : "Signs & controls"}
+          </p>
+        </div>
 
-          <div className="flex items-center gap-1.5">
-            {mode === "call" && (
-              <button
-                type="button"
-                onClick={() => setShowCustomEditor((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition ${
-                  showCustomEditor
-                    ? "border-[#111110] bg-[#111110] text-white"
-                    : "border-stone-200/90 bg-white text-[#6B6963] hover:text-[#111110]"
-                }`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Phrases</span>
-              </button>
-            )}
-
+        <div className="flex items-center gap-1.5">
+          {mode === "call" && (
             <button
               type="button"
-              onClick={() => (cameraOn ? stopCamera() : void startCamera(true))}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                cameraOn
-                  ? "border border-stone-200/90 bg-white text-[#111110] hover:bg-stone-100"
-                  : "bg-[#111110] text-white hover:bg-[#2a2a28]"
+              onClick={() => setShowCustomEditor((v) => !v)}
+              className={`inline-flex items-center gap-1.5 border px-2 py-1 text-xs font-medium transition ${
+                showCustomEditor
+                  ? "border-white bg-white text-[var(--booth)]"
+                  : "border-white/20 text-white/70 hover:text-white"
               }`}
             >
-              {cameraOn ? (
-                <>
-                  <CameraOff className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>Stop</span>
-                </>
-              ) : (
-                <>
-                  <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>Camera</span>
-                </>
-              )}
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Phrases
             </button>
-          </div>
-        </div>
-
-        {mode === "call" && (
-          <div className="flex shrink-0 gap-1 rounded-full bg-stone-100 p-1" role="group" aria-label="Camera recognition">
-            {["Shortcuts", "ASL words"].map((label, index) => (
-              <button type="button" key={label} aria-pressed={asl === Boolean(index)}
-                className="flex-1 rounded-full px-2 py-1.5 text-xs font-medium text-[#6B6963] aria-pressed:bg-[#111110] aria-pressed:text-white"
-                onClick={() => {setErrorMsg(null); setAsl(Boolean(index));}}>
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Studio Camera Viewport */}
-        <div className="relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-2xl border border-stone-200/80 bg-[#111110]">
-          <video
-            ref={videoRef}
-            playsInline
-            muted
-            className={`h-full w-full -scale-x-100 object-cover transition-opacity duration-300 ${
-              cameraOn ? "opacity-100" : "opacity-0"
-            }`}
-          />
-
-          {!cameraOn && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center">
-              <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-stone-300">
-                <Camera className="h-4 w-4" strokeWidth={1.75} />
-              </div>
-              <p className="max-w-[26ch] text-xs leading-relaxed text-stone-400">
-                Start camera for hands-free signing, or use the tactile keys
-                below.
-              </p>
-            </div>
           )}
 
-          {/* Top-left Status Pill */}
-          <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full border border-white/10 bg-black/55 px-2.5 py-1 text-[11px] font-medium text-stone-200 backdrop-blur-md">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                cameraOn && (modelStatus === "ready" || mode === "vision")
-                  ? "animate-pulse bg-emerald-400"
-                  : cameraOn
-                    ? "bg-amber-400"
-                    : "bg-stone-500"
-              }`}
-            />
-            <span>
-              {!cameraOn
-                ? "Standby"
-                : mode === "vision"
-                  ? "Vision Lens Active"
-                  : modelStatus === "loading"
-                    ? "Loading tracker…"
-                    : modelStatus === "ready"
-                      ? "Hand Tracking"
-                      : "Camera On"}
-            </span>
-          </div>
-
-          {/* Transient Top-Right Relay Toast */}
-          <AnimatePresence>
-            {relayedToast && (
-              <motion.div
-                key={relayedToast.id}
-                initial={{ opacity: 0, y: -6, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.95 }}
-                transition={{ duration: 0.18 }}
-                className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm"
-              >
-                <Check className="h-3 w-3" strokeWidth={2.2} />
-                <span>Relayed · {relayedToast.label}</span>
-              </motion.div>
+          <button
+            type="button"
+            onClick={() => (cameraOn ? stopCamera() : void startCamera(true))}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition ${
+              cameraOn
+                ? "border border-white/20 text-white hover:bg-white/10"
+                : "bg-white text-[var(--booth)] hover:bg-white/90"
+            }`}
+          >
+            {cameraOn ? (
+              <>
+                <CameraOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Stop
+              </>
+            ) : (
+              <>
+                <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Camera
+              </>
             )}
-          </AnimatePresence>
-
-          {/* Bottom Frosted Hold HUD with Circular SVG Ring */}
-          <AnimatePresence>
-            {liveGesture && mode === "call" && !asl && (
-              <motion.div
-                initial={{ opacity: 0, y: 10, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-black/75 px-3.5 py-2 text-white backdrop-blur-xl"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold tracking-tight">
-                    {CLEAN_LABELS[liveGesture]}
-                  </p>
-                  <p className="truncate text-[11px] text-stone-300">
-                    {customSigns[liveGesture]}
-                  </p>
-                </div>
-
-                <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
-                  <svg className="h-9 w-9 -rotate-90" viewBox="0 0 36 36">
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke="rgba(255,255,255,0.18)"
-                      strokeWidth="2.5"
-                    />
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r={RING_RADIUS}
-                      fill="none"
-                      stroke="#34d399"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeDasharray={RING_CIRCUMFERENCE}
-                      strokeDashoffset={ringOffset}
-                      className="transition-[stroke-dashoffset] duration-75"
-                    />
-                  </svg>
-                  <span className="tabular-nums absolute font-mono text-[9px] font-medium text-emerald-300">
-                    {Math.round(holdProgress)}%
-                  </span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          </button>
         </div>
+      </div>
 
-        {errorMsg && (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            {errorMsg}
-          </p>
+      {mode === "call" && (
+        <div className="flex shrink-0 gap-1 border-b border-white/10 px-3 py-1.5" role="group" aria-label="Camera recognition">
+          {["Shortcuts", "ASL words"].map((label, index) => (
+            <button type="button" key={label} aria-pressed={asl === Boolean(index)}
+              className="flex-1 border border-white/20 px-2 py-1 text-xs font-medium text-white/70 aria-pressed:border-white aria-pressed:bg-white aria-pressed:text-[var(--booth)]"
+              onClick={() => {setErrorMsg(null); setAsl(Boolean(index));}}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          className={`h-full w-full -scale-x-100 object-cover transition-opacity duration-300 ${
+            cameraOn ? "opacity-100" : "opacity-0"
+          }`}
+        />
+
+        {!cameraOn && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+            <Camera className="mb-3 h-8 w-8 text-white/30" strokeWidth={1.5} />
+            <p className="font-display text-base font-medium text-white/70">
+              Camera off
+            </p>
+            <p className="mt-1 text-xs text-white/40">
+              Use the keys below anytime
+            </p>
+          </div>
         )}
 
-        {/* Mode Body */}
+        <div className="absolute left-3 top-3 flex items-center gap-2 bg-[var(--booth)]/85 px-2.5 py-1.5 text-xs font-medium text-white">
+          <span
+            className={`h-2 w-2 ${
+              cameraOn && (modelStatus === "ready" || mode === "vision")
+                ? "tally-live bg-[var(--tally)]"
+                : cameraOn
+                  ? "bg-[var(--tally)]/50"
+                  : "bg-white/30"
+            }`}
+          />
+          <span>
+            {!cameraOn
+              ? "Off"
+              : mode === "vision"
+                ? "Live"
+                : modelStatus === "loading"
+                  ? "Starting…"
+                  : modelStatus === "ready"
+                    ? "Ready"
+                    : "Live"}
+          </span>
+        </div>
+
+        <AnimatePresence>
+          {relayedToast && (
+            <motion.div
+              key={relayedToast.id}
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+              className="absolute right-3 top-3 inline-flex items-center gap-1.5 bg-[var(--live)] px-2.5 py-1 text-[11px] font-semibold text-white"
+            >
+              <Check className="h-3 w-3" strokeWidth={2.2} />
+              Relayed · {relayedToast.label}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {liveGesture && mode === "call" && !asl && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.15 }}
+              className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+            >
+              <div className="min-w-0">
+                <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
+                  {CLEAN_LABELS[liveGesture]}
+                </p>
+                <p className="truncate text-xs text-white/60">
+                  {customSigns[liveGesture]}
+                </p>
+              </div>
+
+              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
+                <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36">
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.18)"
+                    strokeWidth="2.5"
+                  />
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke="#34d399"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeDasharray={RING_CIRCUMFERENCE}
+                    strokeDashoffset={ringOffset}
+                    className="transition-[stroke-dashoffset] duration-75"
+                  />
+                </svg>
+                <span className="tabular-nums absolute font-mono text-[9px] font-medium text-emerald-300">
+                  {Math.round(holdProgress)}%
+                </span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {showCustomEditor && mode === "call" && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              transition={{ duration: 0.16 }}
+              className="absolute inset-x-3 bottom-3 z-20 max-h-[40%] overflow-hidden border border-white/15 bg-black/90 shadow-lg"
+            >
+              <div className="studio-scroll max-h-full space-y-2 overflow-y-auto p-3">
+                <p className="text-[11px] text-white/55">
+                  Map each key to what Unmute should say
+                </p>
+                {(Object.keys(CLEAN_LABELS) as GestureKey[]).map((key) => (
+                  <div key={key} className="flex items-center gap-2">
+                    <span className="w-20 shrink-0 truncate text-[11px] font-medium text-white/80">
+                      {CLEAN_LABELS[key]}
+                    </span>
+                    <input
+                      type="text"
+                      value={customSigns[key]}
+                      onChange={(e) =>
+                        handleCustomSignChange({
+                          ...customSigns,
+                          [key]: e.target.value,
+                        })
+                      }
+                      className="w-full border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white focus:border-white/40 focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {errorMsg && (
+        <p className="shrink-0 border-t border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-100">
+          {errorMsg}
+        </p>
+      )}
+
+      <div className="shrink-0 space-y-1.5 border-t border-white/10 bg-[var(--booth)] px-3 py-2">
         {mode === "vision" ? (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
             {perceptCameraShared && (
-              <p className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
-                Percept-1 sees your shared camera live. Hold up any card or
-                letter, or capture a snapshot below.
+              <p className="shrink-0 text-[11px] text-emerald-200/90 sm:max-w-[14rem]">
+                Percept-1 sees this camera.
               </p>
             )}
-            <textarea
+            <input
+              type="text"
               value={visionPrompt}
               onChange={(e) => setVisionPrompt(e.target.value)}
-              rows={2}
-              className="w-full resize-none rounded-xl border border-stone-200/90 bg-white px-3.5 py-2.5 text-xs text-[#111110] placeholder:text-stone-400 focus:border-[#111110] focus:outline-none"
-              placeholder="What should Unmute look for or schedule?"
+              className="min-w-0 flex-1 border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder:text-white/35 focus:border-white/40 focus:outline-none"
+              placeholder="What should Unmute look for?"
             />
-            <motion.button
+            <button
               type="button"
-              whileTap={{ scale: 0.98 }}
               disabled={busy}
               onClick={handleVisionCapture}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#111110] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2a2a28] disabled:opacity-45"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 bg-white px-3 py-1.5 text-xs font-semibold text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-45"
             >
-              <Eye className="h-4 w-4" strokeWidth={1.75} />
-              <span>{busy ? "Analyzing Scene…" : "Analyze What I'm Showing"}</span>
-            </motion.button>
+              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {busy ? "…" : "Analyze"}
+            </button>
           </div>
         ) : asl ? (
           <AslComposer video={videoRef} active={cameraOn} connected={connected} busy={busy} send={onAslMessage} />
         ) : (
-          <div className="flex flex-col gap-3">
-            {/* Row 1: 4 Primary Intent Keys */}
-            <div>
-              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B6963]">
-                Quick Responses
-              </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
-                {INTENT_KEYS.map(({ key, label, Icon }) => {
-                  const isSuggested = suggestedSigns.includes(key);
-                  return (
-                    <motion.button
-                      key={key}
-                      type="button"
-                      whileTap={{ scale: 0.96 }}
-                      disabled={busy}
-                      onClick={() => handleQuickButton(key)}
-                      title={customSigns[key]}
-                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-medium transition-colors disabled:opacity-45 ${
-                        isSuggested
-                          ? "border-[#111110] bg-[#111110] text-white shadow-xs"
-                          : "border-stone-200/90 bg-white text-[#111110] hover:border-stone-300 hover:bg-stone-50"
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                      <span className="truncate">{label}</span>
-                    </motion.button>
-                  );
-                })}
-              </div>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex gap-1">
+              {INTENT_KEYS.map(({ key, label, Icon }) => {
+                const isSuggested = suggestedSigns.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleQuickButton(key)}
+                    title={customSigns[key]}
+                    className={`flex min-w-0 flex-[1.35] items-center justify-center gap-1 border px-1 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45 sm:text-xs ${
+                      isSuggested
+                        ? "border-white bg-white text-[var(--booth)]"
+                        : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
+                    }`}
+                  >
+                    <Icon className="h-3 w-3 shrink-0" strokeWidth={2} />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+              {NUMBER_KEYS.map(({ key, digit }) => {
+                const isSuggested = suggestedSigns.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleQuickButton(key)}
+                    title={customSigns[key]}
+                    className={`flex w-8 shrink-0 items-center justify-center border py-1.5 font-mono text-xs font-semibold transition-colors disabled:opacity-45 sm:w-9 ${
+                      isSuggested
+                        ? "border-white bg-white text-[var(--booth)]"
+                        : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
+                    }`}
+                  >
+                    {digit}
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Row 2: 5 Numeric Time Keys */}
-            <div>
-              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6B6963]">
-                Hours &amp; Party Size
-              </p>
-              <div className="grid grid-cols-5 gap-2">
-                {NUMBER_KEYS.map(({ key, digit, sub }) => {
-                  const isSuggested = suggestedSigns.includes(key);
-                  return (
-                    <motion.button
-                      key={key}
-                      type="button"
-                      whileTap={{ scale: 0.95 }}
-                      disabled={busy}
-                      onClick={() => handleQuickButton(key)}
-                      title={customSigns[key]}
-                      className={`flex flex-col items-center justify-center rounded-xl border py-2 transition-colors disabled:opacity-45 ${
-                        isSuggested
-                          ? "border-[#111110] bg-[#111110] text-white shadow-xs"
-                          : "border-stone-200/90 bg-white text-[#111110] hover:border-stone-300 hover:bg-stone-50"
-                      }`}
-                    >
-                      <span className="tabular-nums font-mono text-sm font-semibold leading-none">
-                        {digit}
-                      </span>
-                      <span
-                        className={`mt-1 text-[10px] leading-none ${
-                          isSuggested ? "text-stone-300" : "text-[#6B6963]"
-                        }`}
-                      >
-                        {sub}
-                      </span>
-                    </motion.button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Collapsible Custom Phrase Mapper */}
-            <AnimatePresence>
-              {showCustomEditor && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                  className="overflow-hidden"
-                >
-                  <div className="studio-scroll max-h-44 space-y-2 overflow-y-auto rounded-2xl border border-stone-200/90 bg-white p-3">
-                    <p className="text-[11px] font-medium text-[#6B6963]">
-                      Customize what each key or sign tells Unmute to say:
-                    </p>
-                    {(Object.keys(CLEAN_LABELS) as GestureKey[]).map((key) => (
-                      <div key={key} className="flex items-center gap-2">
-                        <span className="w-20 shrink-0 truncate text-[11px] font-medium text-[#111110]">
-                          {CLEAN_LABELS[key]}
-                        </span>
-                        <input
-                          type="text"
-                          value={customSigns[key]}
-                          onChange={(e) =>
-                            handleCustomSignChange({
-                              ...customSigns,
-                              [key]: e.target.value,
-                            })
-                          }
-                          className="w-full rounded-lg border border-stone-200 bg-[#FAF9F6] px-2.5 py-1.5 text-xs text-[#111110] focus:border-[#111110] focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <form
+              onSubmit={handleWhisperSubmit}
+              className="flex items-center gap-1.5 border border-white/15 bg-black/30 p-1 pl-2.5 focus-within:border-white/35"
+            >
+              <input
+                type="text"
+                value={whisperText}
+                onChange={(e) => setWhisperText(e.target.value)}
+                placeholder="Message…"
+                className="flex-1 bg-transparent text-xs text-white placeholder:text-white/35 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy || !whisperText.trim()}
+                aria-label="Relay phrase to call"
+                className="flex h-7 w-7 shrink-0 items-center justify-center bg-white text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-30"
+              >
+                <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </form>
           </div>
         )}
       </div>
-
-      {/* Pinned Bottom User Relay Input */}
-      <form
-        onSubmit={handleWhisperSubmit}
-        className="flex items-center gap-2 rounded-xl border border-stone-200/90 bg-white p-1.5 pl-3.5 shadow-2xs focus-within:border-[#111110] transition-colors"
-      >
-        <input
-          type="text"
-          value={whisperText}
-          onChange={(e) => setWhisperText(e.target.value)}
-          placeholder="Type anything for Unmute to say aloud…"
-          className="flex-1 bg-transparent text-xs text-[#111110] placeholder:text-stone-400 focus:outline-none"
-        />
-        <motion.button
-          type="submit"
-          whileTap={{ scale: 0.94 }}
-          disabled={busy || !whisperText.trim()}
-          aria-label="Relay phrase to call"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#111110] text-white transition hover:bg-[#2a2a28] disabled:opacity-30"
-        >
-          <ArrowUp className="h-4 w-4" strokeWidth={2} />
-        </motion.button>
-      </form>
     </aside>
   );
 }

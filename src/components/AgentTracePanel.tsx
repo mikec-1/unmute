@@ -81,68 +81,49 @@ export function AgentTracePanel({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 360, damping: 36 }}
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-stone-200 bg-white shadow-2xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-[var(--hairline)] bg-[var(--panel)] shadow-xl"
           >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-stone-200/80 px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[var(--hairline)] px-5 py-4">
               <div>
-                <h2 className="text-sm font-semibold tracking-tight text-[#111110]">
+                <h2 className="font-display text-sm font-semibold tracking-tight text-[var(--ink)]">
                   Schedule &amp; Activity
                 </h2>
-                <p className="text-xs text-[#6B6963]">
-                  Calendar slots, confirmation mail, and agent tool calls
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Calendar, mail, and tool calls
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close drawer"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 text-[#6B6963] transition hover:bg-stone-100 hover:text-[#111110]"
+                className="flex h-8 w-8 items-center justify-center border border-[var(--hairline)] text-[var(--ink-muted)] transition hover:bg-[var(--canvas)] hover:text-[var(--ink)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            {/* Tabs */}
-            <div className="border-b border-stone-200/70 px-5 py-2.5">
-              <div className="grid grid-cols-3 rounded-xl bg-[#F3F1EC] p-1">
+            <div className="flex border-b border-[var(--hairline)] px-2">
+              {(
+                [
+                  ["schedule", "Schedule", calendar.length, Calendar],
+                  ["mail", "Mail", emails.length, Mail],
+                  ["activity", "Tools", toolTraces.length, Activity],
+                ] as const
+              ).map(([id, label, count, Icon]) => (
                 <button
+                  key={id}
                   type="button"
-                  onClick={() => setTab("schedule")}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
-                    tab === "schedule"
-                      ? "bg-white text-[#111110] shadow-2xs"
-                      : "text-[#6B6963] hover:text-[#111110]"
+                  onClick={() => setTab(id)}
+                  className={`inline-flex flex-1 items-center justify-center gap-1.5 border-b-2 py-2.5 text-xs font-medium transition ${
+                    tab === id
+                      ? "border-[var(--ink)] text-[var(--ink)]"
+                      : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   }`}
                 >
-                  <Calendar className="h-3.5 w-3.5" />
-                  <span>Schedule ({calendar.length})</span>
+                  <Icon className="h-3.5 w-3.5" />
+                  {label} ({count})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("mail")}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
-                    tab === "mail"
-                      ? "bg-white text-[#111110] shadow-2xs"
-                      : "text-[#6B6963] hover:text-[#111110]"
-                  }`}
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  <span>Mail ({emails.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("activity")}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
-                    tab === "activity"
-                      ? "bg-white text-[#111110] shadow-2xs"
-                      : "text-[#6B6963] hover:text-[#111110]"
-                  }`}
-                >
-                  <Activity className="h-3.5 w-3.5" />
-                  <span>Tools ({toolTraces.length})</span>
-                </button>
-              </div>
+              ))}
             </div>
 
             {/* Body */}
@@ -151,38 +132,38 @@ export function AgentTracePanel({
                 calendar.map((ev) => (
                   <div
                     key={ev.id}
-                    className={`flex items-start justify-between gap-3 rounded-2xl border p-4 ${
+                    className={`flex items-start justify-between gap-3 border p-3.5 ${
                       ev.bookedByAgent
-                        ? "border-emerald-200 bg-[#F3FBF6]"
-                        : "border-stone-200/80 bg-[#FAF9F6]"
+                        ? "border-[var(--live)]/30 bg-[var(--live)]/8"
+                        : "border-[var(--hairline)] bg-[var(--canvas)]"
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         {ev.bookedByAgent ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--live)]" />
                         ) : (
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-stone-400" />
+                          <span className="h-2 w-2 shrink-0 bg-[var(--ink-muted)]" />
                         )}
-                        <p className="text-xs font-semibold text-[#111110]">
+                        <p className="text-xs font-semibold text-[var(--ink)]">
                           {ev.title}
                         </p>
                       </div>
-                      <p className="tabular-nums mt-1 font-mono text-xs text-[#6B6963]">
+                      <p className="tabular-nums mt-1 font-mono text-xs text-[var(--ink-muted)]">
                         {ev.date} · {ev.startTime}–{ev.endTime}
                       </p>
                       {ev.location && (
-                        <p className="mt-1 text-xs text-[#6B6963]">
+                        <p className="mt-1 text-xs text-[var(--ink-muted)]">
                           {ev.location}
                         </p>
                       )}
                       {ev.notes && (
-                        <p className="mt-1 text-[11px] text-[#6B6963]">
+                        <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
                           {ev.notes}
                         </p>
                       )}
                       {ev.bookedByAgent && (
-                        <span className="mt-2 inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        <span className="mt-2 inline-block text-[10px] font-semibold text-[var(--live)]">
                           Booked by Unmute
                         </span>
                       )}
@@ -192,7 +173,7 @@ export function AgentTracePanel({
                       type="button"
                       onClick={() => downloadIcs(ev)}
                       title="Download .ics calendar invite"
-                      className="shrink-0 rounded-xl border border-stone-200 bg-white p-2 text-[#6B6963] transition hover:border-stone-300 hover:text-[#111110]"
+                      className="shrink-0 border border-[var(--hairline)] bg-[var(--panel)] p-2 text-[var(--ink-muted)] transition hover:text-[var(--ink)]"
                     >
                       <Download className="h-4 w-4" />
                     </button>
@@ -201,7 +182,7 @@ export function AgentTracePanel({
 
               {tab === "mail" &&
                 (emails.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] p-4 text-xs text-[#6B6963]">
+                  <p className="border border-dashed border-[var(--hairline)] bg-[var(--canvas)] p-4 text-xs text-[var(--ink-muted)]">
                     No confirmation emails yet. Once an appointment is booked,
                     Unmute sends a summary automatically.
                   </p>
@@ -209,26 +190,26 @@ export function AgentTracePanel({
                   emails.map((em) => (
                     <div
                       key={em.id}
-                      className="rounded-2xl border border-stone-200/80 bg-[#FAF9F6] p-4"
+                      className="border border-[var(--hairline)] bg-[var(--canvas)] p-4"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-semibold text-[#111110]">
+                        <p className="text-xs font-semibold text-[var(--ink)]">
                           {em.subject}
                         </p>
                         <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          className={`shrink-0 px-2 py-0.5 text-[10px] font-semibold ${
                             em.provider === "resend" && em.status === "sent"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "border border-stone-200 bg-white text-[#6B6963]"
+                              ? "bg-[var(--live)]/15 text-[var(--live)]"
+                              : "border border-[var(--hairline)] text-[var(--ink-muted)]"
                           }`}
                         >
                           {em.provider === "resend" ? em.status : "Preview"}
                         </span>
                       </div>
-                      <p className="mt-1 font-mono text-[11px] text-[#6B6963]">
+                      <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
                         To: {em.to}
                       </p>
-                      <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-[#111110]">
+                      <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-[var(--ink)]">
                         {em.body}
                       </p>
                     </div>
@@ -237,46 +218,46 @@ export function AgentTracePanel({
 
               {tab === "activity" &&
                 (toolTraces.length === 0 ? (
-                  <p className="rounded-2xl border border-dashed border-stone-200 bg-[#FAF9F6] p-4 text-xs text-[#6B6963]">
+                  <p className="border border-dashed border-[var(--hairline)] bg-[var(--canvas)] p-4 text-xs text-[var(--ink-muted)]">
                     No tool calls recorded yet.
                   </p>
                 ) : (
                   [...toolTraces].reverse().map((trace) => (
                     <details
                       key={trace.id}
-                      className="rounded-2xl border border-stone-200/80 bg-[#FAF9F6] p-3.5 text-xs"
+                      className="border border-[var(--hairline)] bg-[var(--canvas)] p-3.5 text-xs"
                     >
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
                         <span className="flex items-center gap-2">
                           <span
-                            className={`h-2 w-2 rounded-full ${
+                            className={`h-2 w-2 ${
                               trace.status === "success"
-                                ? "bg-emerald-500"
+                                ? "bg-[var(--live)]"
                                 : "bg-rose-500"
                             }`}
                           />
-                          <code className="font-mono text-xs font-medium text-[#111110]">
+                          <code className="font-mono text-xs font-medium text-[var(--ink)]">
                             {trace.toolName}
                           </code>
                         </span>
-                        <span className="tabular-nums font-mono text-[11px] text-[#6B6963]">
+                        <span className="tabular-nums font-mono text-[11px] text-[var(--ink-muted)]">
                           {trace.durationMs}ms
                         </span>
                       </summary>
-                      <div className="mt-3 space-y-2 border-t border-stone-200/80 pt-2.5">
+                      <div className="mt-3 space-y-2 border-t border-[var(--hairline)] pt-2.5">
                         <div>
-                          <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#6B6963]">
+                          <p className="mb-1 font-mono text-[10px] text-[var(--ink-muted)]">
                             Arguments
                           </p>
-                          <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/80 bg-white p-2.5 font-mono text-[11px] text-[#111110]">
+                          <pre className="studio-scroll overflow-x-auto border border-[var(--hairline)] bg-[var(--panel)] p-2.5 font-mono text-[11px] text-[var(--ink)]">
                             {JSON.stringify(trace.args, null, 2)}
                           </pre>
                         </div>
                         <div>
-                          <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-[#6B6963]">
+                          <p className="mb-1 font-mono text-[10px] text-[var(--ink-muted)]">
                             Result
                           </p>
-                          <pre className="studio-scroll overflow-x-auto rounded-xl border border-stone-200/80 bg-white p-2.5 font-mono text-[11px] text-[#111110]">
+                          <pre className="studio-scroll overflow-x-auto border border-[var(--hairline)] bg-[var(--panel)] p-2.5 font-mono text-[11px] text-[var(--ink)]">
                             {JSON.stringify(trace.result, null, 2)}
                           </pre>
                         </div>

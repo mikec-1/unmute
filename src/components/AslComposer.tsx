@@ -111,12 +111,12 @@ export function AslComposer({video, active, connected, busy, send}: {
   }
 
   return (
-    <div className="grid gap-3 text-sm text-[#141413]">
+    <div className="grid max-h-[45vh] gap-2 overflow-y-auto text-sm">
       <p role="status">{messages[status]}</p>
       {words.length > 0 && <div className="flex flex-wrap gap-2">
         {words.map(word => (
           <button type="button" key={word} disabled={sending || draft.length + word.length + 1 > 300}
-            className="rounded-full bg-emerald-100 px-3 py-2 font-medium text-emerald-900 hover:bg-emerald-200"
+            className="border border-current bg-current/10 px-3 py-2 font-semibold hover:bg-current/20"
             onClick={() => {
               setDraft(prev => (prev.trimEnd() + " " + word).trim());
               setNotice(""); setWords([]); setStatus("ready");
@@ -125,25 +125,25 @@ export function AslComposer({video, active, connected, busy, send}: {
       </div>}
       <label className="grid gap-1">Review your message
         <textarea rows={2} maxLength={300} disabled={sending} value={draft}
-          className="rounded-xl border border-stone-300 bg-white p-3 text-[#141413]"
+          className="border border-current/30 bg-transparent p-2 text-inherit"
           placeholder="Choose words above or type here"
           onChange={e => { setNotice(""); setDraft(e.target.value); }} />
       </label>
-      <p className="text-xs text-stone-600">
+      <p className="text-xs opacity-70">
         {connected ? "The agent may rephrase your message or act on it. Check it before sending." : "Connect to Percept to send this message."}
       </p>
       <div className="flex gap-2">
         <button type="button" disabled={sending} className="px-3"
           onClick={() => {setDraft("");setNotice("");}}>Clear</button>
         <button type="button" disabled={!canSend} onClick={submit}
-          className="flex-1 rounded-xl bg-[#141413] p-3 font-semibold text-[#FAF9F6] disabled:opacity-40">
+          className="flex-1 border border-current bg-current/10 p-2 font-semibold hover:bg-current/20 disabled:opacity-40">
           {sending ? "Sending…" : "Send to agent"}
         </button>
       </div>
-      <p aria-live="polite" className="text-xs text-emerald-800">{notice}</p>
-      <details className="rounded-xl border border-stone-200 p-3">
+      <p aria-live="polite" className="text-xs font-medium">{notice}</p>
+      <details className="border border-current/20 p-2">
         <summary className="cursor-pointer">Teach signs</summary>
-        <p className="my-2 text-xs text-stone-600">
+        <p className="my-2 text-xs opacity-70">
           {armed ? `Recording “${armed}”: start the camera, sign it once, then lower your hands.`
             : `Pick a phrase, then sign it. Each needs ${MIN_TAKES} takes. Takes stay in this browser.`}
         </p>
@@ -152,13 +152,13 @@ export function AslComposer({video, active, connected, busy, send}: {
             const count = taught[phrase]?.length ?? 0;
             return (
               <button type="button" key={phrase} aria-pressed={armed === phrase}
-                className="rounded-full border border-stone-300 px-3 py-2 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-100"
+                className="border border-current/30 px-3 py-1.5 aria-pressed:border-current aria-pressed:bg-current/20"
                 onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
                 {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
               </button>
             );
           })}
-          <button type="button" className="px-3 text-stone-600"
+          <button type="button" className="px-3 opacity-70"
             onClick={() => { setArmed(null); saveTaught({}); setNotice("Taught signs cleared."); }}>
             Clear taught
           </button>

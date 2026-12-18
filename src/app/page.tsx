@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { motion } from "motion/react";
 import {
   Calendar,
   Eye,
@@ -40,9 +39,8 @@ const INITIAL_UI_STATE: SessionState = {
   calendar: createInitialCalendarEvents(),
   emails: [],
   pendingUserSigns: [],
-  lastGuidance:
-    "Today 14:00–15:30 is busy (Lecture). 17:00 is free. Start the call when ready.",
-  suggestedSigns: ["Thumb_Up", "Fingers_5", "Victory"],
+  lastGuidance: "14:00–15:30 busy · 17:00 free",
+  suggestedSigns: ["Thumb_Up", "Fingers_5", "Closed_Fist"],
 };
 
 function getPresetShortLabel(id: string, fallback: string): string {
@@ -346,7 +344,7 @@ export default function HomePage() {
     if (data.state) {
       setSession({
         ...data.state,
-        lastGuidance: `Live call active with ${targetBusiness} — speak or sign below to steer.`,
+        lastGuidance: `On call with ${targetBusiness}.`,
       });
     }
     await percept.connect({
@@ -411,166 +409,107 @@ export default function HomePage() {
   const bookedCount = session.calendar.filter((c) => c.bookedByAgent).length;
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-[#111110] lg:h-dvh lg:overflow-hidden">
-      {/* Slim 56px Top Application Bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-stone-200/80 bg-white px-5 py-2.5">
-        {/* Left: Brand + Scenario Switcher */}
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#111110] text-white">
-              <svg
-                viewBox="0 0 20 20"
-                className="h-3.5 w-3.5"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect x="3" y="7" width="2.4" height="6" rx="1.2" fill="currentColor" />
-                <rect x="8.8" y="3.5" width="2.4" height="13" rx="1.2" fill="currentColor" />
-                <rect x="14.6" y="6" width="2.4" height="8" rx="1.2" fill="currentColor" />
-              </svg>
-            </div>
-            <span className="font-serif text-xl leading-none tracking-tight text-[#111110]">
-              Unmute
-            </span>
-          </div>
+    <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--ink)] lg:h-dvh lg:overflow-hidden">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[var(--panel)] px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-5">
+          <h1 className="font-display text-[1.75rem] font-bold leading-none tracking-[-0.03em] text-[var(--ink)]">
+            Unmute
+          </h1>
 
-          <div className="hidden h-4 w-px bg-stone-200 sm:block" />
+          <select
+            aria-label="Call destination"
+            value={activePreset?.id ?? DEMO_PRESETS[0].id}
+            onChange={(e) => handleSelectPreset(e.target.value)}
+            className="max-w-[12rem] truncate border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-sm text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--tally)]"
+          >
+            {DEMO_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {getPresetShortLabel(p.id, p.label)}
+              </option>
+            ))}
+          </select>
 
-          {/* Scenario Switcher */}
-          <div className="inline-flex rounded-full bg-[#F3F1EC] p-0.5">
-            {DEMO_PRESETS.map((p) => {
-              const active = p.targetBusiness === targetBusiness;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handleSelectPreset(p.id)}
-                  className={`relative rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                    active
-                      ? "text-[#111110]"
-                      : "text-[#6B6963] hover:text-[#111110]"
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="scenario-pill"
-                      transition={{
-                        type: "spring",
-                        stiffness: 420,
-                        damping: 32,
-                      }}
-                      className="absolute inset-0 rounded-full bg-white shadow-2xs"
-                    />
-                  )}
-                  <span className="relative z-10">
-                    {getPresetShortLabel(p.id, p.label)}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-0.5 bg-[var(--canvas)] p-0.5">
+            <button
+              type="button"
+              onClick={() => void handleModeChange("call")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
+                mode === "call"
+                  ? "bg-[var(--ink)] text-white"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              }`}
+            >
+              <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
+              Call
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleModeChange("vision")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
+                mode === "vision"
+                  ? "bg-[var(--ink)] text-white"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" strokeWidth={1.9} />
+              Vision
+            </button>
           </div>
         </div>
 
-        {/* Center: Mode Toggle */}
-        <div className="inline-flex rounded-full bg-[#F3F1EC] p-0.5">
-          <button
-            type="button"
-            onClick={() => void handleModeChange("call")}
-            className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-              mode === "call"
-                ? "text-[#111110]"
-                : "text-[#6B6963] hover:text-[#111110]"
-            }`}
-          >
-            {mode === "call" && (
-              <motion.span
-                layoutId="mode-pill"
-                transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded-full bg-white shadow-2xs"
-              />
-            )}
-            <Phone className="relative z-10 h-3 w-3" strokeWidth={1.9} />
-            <span className="relative z-10">Voice Relay</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleModeChange("vision")}
-            className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-              mode === "vision"
-                ? "text-[#111110]"
-                : "text-[#6B6963] hover:text-[#111110]"
-            }`}
-          >
-            {mode === "vision" && (
-              <motion.span
-                layoutId="mode-pill"
-                transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                className="absolute inset-0 rounded-full bg-white shadow-2xs"
-              />
-            )}
-            <Eye className="relative z-10 h-3 w-3" strokeWidth={1.9} />
-            <span className="relative z-10">Vision Assist</span>
-          </button>
-        </div>
-
-        {/* Right: Schedule Drawer + Reset + Single Primary Call CTA */}
         <div className="flex items-center gap-2">
+          {isCallLive && (
+            <span className="hidden items-center gap-2 text-xs font-semibold text-[var(--ink)] sm:inline-flex">
+              <span className="tally-live h-2.5 w-2.5 bg-[var(--tally)]" />
+              {formatTimer(elapsedSeconds)}
+            </span>
+          )}
+
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-[#111110] transition hover:bg-stone-50"
+            className="inline-flex items-center gap-1.5 border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-sm font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
           >
-            <Calendar className="h-3.5 w-3.5 text-[#6B6963]" strokeWidth={1.75} />
-            <span>Schedule</span>
-            {bookedCount > 0 ? (
-              <span className="rounded-full bg-[#EEF9F1] px-1.5 py-0.5 text-[10px] font-semibold text-[#15803D]">
-                {bookedCount} booked
-              </span>
-            ) : (
-              <span className="tabular-nums font-mono text-[11px] text-[#6B6963]">
-                {session.calendar.length}
-              </span>
+            <Calendar className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
+            Schedule
+            {bookedCount > 0 && (
+              <span className="tabular-nums text-[var(--live)]">{bookedCount}</span>
             )}
           </button>
 
           <button
             type="button"
             onClick={handleResetDemo}
-            className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-[#6B6963] transition hover:text-[#111110]"
+            className="inline-flex items-center gap-1.5 px-2 py-1.5 text-sm font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)]"
+            title="Reset session"
           >
             <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>Reset</span>
           </button>
 
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.97 }}
             disabled={busy || percept.status === "connecting"}
             onClick={() => void handlePrimaryCallClick()}
-            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
               isCallLive
-                ? "bg-[#DC2626] text-white hover:bg-red-700"
-                : "bg-[#111110] text-white hover:bg-[#2a2a28]"
+                ? "bg-[var(--danger)] text-white hover:opacity-90"
+                : "bg-[var(--tally)] text-[var(--booth)] hover:brightness-105"
             }`}
           >
             {isCallLive ? (
               <>
                 <PhoneOff className="h-3.5 w-3.5" strokeWidth={1.9} />
-                <span>End Call</span>
-                <span className="tabular-nums font-mono text-[11px] opacity-85">
-                  {formatTimer(elapsedSeconds)}
-                </span>
+                End
               </>
             ) : percept.status === "connecting" ? (
               <span>Connecting…</span>
             ) : (
               <>
                 <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
-                <span>Call {shortTargetName}</span>
+                Call {shortTargetName}
               </>
             )}
-          </motion.button>
+          </button>
         </div>
       </header>
 
@@ -581,9 +520,8 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Full-Bleed Split Workspace */}
       <main className="grid flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
-        <div className="border-b border-stone-200/80 lg:col-span-5 lg:border-b-0 lg:border-r lg:overflow-hidden">
+        <div className="border-b border-[var(--hairline)] lg:col-span-9 lg:border-b-0 lg:border-r lg:overflow-hidden">
           <SignCamera
             connected={percept.status === "connected"}
             onAslMessage={(phrase) => handleUserWhisper(phrase, true)}
@@ -611,7 +549,7 @@ export default function HomePage() {
           />
         </div>
 
-        <div className="lg:col-span-7 lg:overflow-hidden">
+        <div className="lg:col-span-3 lg:overflow-hidden">
           <CallPanel
             targetBusiness={targetBusiness}
             goal={goal}
@@ -666,7 +604,6 @@ export default function HomePage() {
         </div>
       </main>
 
-      {/* Slide-Over Schedule, Mail & Tool Inspector Drawer */}
       <AgentTracePanel
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
