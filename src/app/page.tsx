@@ -60,6 +60,12 @@ export default function HomePage() {
       if (data.state) {
         setSession((prev) => ({
           ...data.state!,
+          lastGuidance:
+            data.state!.toolTraces.length === 0 &&
+            data.state!.messages.length === 0 &&
+            prev.lastGuidance.startsWith("Connected to Mazed Percept-1")
+              ? prev.lastGuidance
+              : data.state!.lastGuidance,
           messages:
             data.state!.messages.length >= prev.messages.length
               ? data.state!.messages
@@ -506,16 +512,38 @@ export default function HomePage() {
             perceptError={percept.error}
             perceptMicEnabled={percept.micEnabled}
             perceptCameraShared={percept.cameraShared}
-            onConnectPercept={() =>
-              void percept.connect({
+            perceptAgentJoined={percept.agentJoined}
+            onConnectPercept={async () => {
+              setErrorBanner(null);
+              const res = await fetch("/api/state", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "reset",
+                  activeMode: mode,
+                  targetBusiness,
+                  activeGoal: goal,
+                }),
+              });
+              const data = (await res.json().catch(() => ({}))) as {
+                state?: SessionState;
+              };
+              if (data.state) {
+                setSession({
+                  ...data.state,
+                  lastGuidance:
+                    "Connected to Mazed Percept-1 — speak as the receptionist or hold up a sign to steer.",
+                });
+              }
+              await percept.connect({
                 mode,
                 targetBusiness,
                 goal,
                 userName: session.userName,
                 userEmail: session.userEmail,
                 publishCamera: mode === "vision",
-              })
-            }
+              });
+            }}
             onDisconnectPercept={() => void percept.disconnect()}
             onTogglePerceptMic={() => void percept.toggleMic()}
             onTogglePerceptCamera={() =>

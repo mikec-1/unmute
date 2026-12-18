@@ -159,18 +159,18 @@ export async function runGrokAgent(req: AgentRequest): Promise<AgentResponse> {
   const apiKey = process.env.XAI_API_KEY?.trim();
   if (!apiKey) {
     const fallbackReply =
-      "XAI_API_KEY is missing in .env.local. Add your Grok API key so the agent can book and confirm.";
+      "Click Connect Percept-1 above for live voice & vision, or add an API key in .env.local for local fallback mode.";
     addMessage({
       speaker: "agent",
       text: fallbackReply,
-      tone: "conflict",
+      tone: "neutral",
     });
     updateGuidance(fallbackReply, ["Thumb_Up"]);
     return {
       spokenReply: fallbackReply,
       guidanceForUser: fallbackReply,
       suggestedSigns: ["Thumb_Up"],
-      tone: "conflict",
+      tone: "neutral",
       toolsExecuted: [],
       usedMockFallback: true,
     };

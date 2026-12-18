@@ -8,8 +8,6 @@ import {
   Room,
   RoomEvent,
   Track,
-  type TranscriptionSegment,
-  type Participant,
 } from "livekit-client";
 import type { AppMode, GestureKey } from "@/lib/types";
 
@@ -48,11 +46,13 @@ export function useLiveKitPercept({
   const [error, setError] = useState<string | null>(null);
   const [micEnabled, setMicEnabled] = useState(true);
   const [cameraShared, setCameraShared] = useState(false);
+  const [agentJoined, setAgentJoined] = useState(false);
   const [roomName, setRoomName] = useState<string | null>(null);
 
   const roomRef = useRef<Room | null>(null);
   const audioElementsRef = useRef<HTMLAudioElement[]>([]);
   const seenTranscriptIdsRef = useRef<Set<string>>(new Set());
+  const recentTranscriptsRef = useRef<Map<string, number>>(new Map());
 
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
@@ -90,8 +90,10 @@ export function useLiveKitPercept({
     }
     cleanupAudio();
     seenTranscriptIdsRef.current.clear();
+    recentTranscriptsRef.current.clear();
     setStatus("disconnected");
     setCameraShared(false);
+    setAgentJoined(false);
     setRoomName(null);
   }, [cleanupAudio]);
 
@@ -110,6 +112,15 @@ export function useLiveKitPercept({
         seenTranscriptIdsRef.current.add(id);
         if (seenTranscriptIdsRef.current.size > 300) {
           seenTranscriptIdsRef.current.clear();
+        }
+
+        const dedupeKey = `${speaker}:${trimmed.toLowerCase()}`;
+        const now = Date.now();
+        const prevAt = recentTranscriptsRef.current.get(dedupeKey);
+        if (prevAt && now - prevAt < 8000) return;
+        recentTranscriptsRef.current.set(dedupeKey, now);
+        if (recentTranscriptsRef.current.size > 100) {
+          recentTranscriptsRef.current.clear();
         }
       }
       onTranscriptRef.current?.({ id, speaker, text: trimmed, isFinal });
@@ -194,23 +205,6 @@ export function useLiveKitPercept({
           }
         );
 
-        room.on(
-          RoomEvent.TranscriptionReceived,
-          (segments: TranscriptionSegment[], participant?: Participant) => {
-            const isAgent =
-              Boolean(participant?.identity?.includes("agent")) ||
-              Boolean(participant?.identity?.toLowerCase().includes("percept"));
-            for (const seg of segments) {
-              emitUniqueTranscript(
-                seg.id || `${Date.now()}`,
-                isAgent ? "agent" : "receptionist",
-                seg.text,
-                seg.final
-              );
-            }
-          }
-        );
-
         try {
           room.registerTextStreamHandler(
             "lk.transcription",
@@ -231,13 +225,23 @@ export function useLiveKitPercept({
           // Text stream handler already registered or unavailable
         }
 
+        room.on(RoomEvent.ParticipantConnected, () => {
+          setAgentJoined(room.remoteParticipants.size > 0);
+        });
+
+        room.on(RoomEvent.ParticipantDisconnected, () => {
+          setAgentJoined(room.remoteParticipants.size > 0);
+        });
+
         room.on(RoomEvent.Disconnected, () => {
           cleanupAudio();
           setStatus("disconnected");
           setCameraShared(false);
+          setAgentJoined(false);
         });
 
         await room.connect(data.serverUrl, data.token);
+        setAgentJoined(room.remoteParticipants.size > 0);
         await room.localParticipant.setMicrophoneEnabled(true);
         setMicEnabled(true);
 
@@ -332,6 +336,7 @@ export function useLiveKitPercept({
     error,
     micEnabled,
     cameraShared,
+    agentJoined,
     roomName,
     connect,
     disconnect,

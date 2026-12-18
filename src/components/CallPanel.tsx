@@ -65,6 +65,7 @@ interface CallPanelProps {
   perceptError: string | null;
   perceptMicEnabled: boolean;
   perceptCameraShared: boolean;
+  perceptAgentJoined: boolean;
   onConnectPercept: () => void;
   onDisconnectPercept: () => void;
   onTogglePerceptMic: () => void;
@@ -105,6 +106,7 @@ export function CallPanel({
   perceptError,
   perceptMicEnabled,
   perceptCameraShared,
+  perceptAgentJoined,
   onConnectPercept,
   onDisconnectPercept,
   onTogglePerceptMic,
@@ -373,14 +375,18 @@ export function CallPanel({
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                     perceptStatus === "connected"
-                      ? "bg-emerald-100 text-emerald-800"
+                      ? perceptAgentJoined
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
                       : perceptStatus === "connecting"
                         ? "bg-amber-100 text-amber-800"
                         : "bg-stone-200/70 text-[#63615C]"
                   }`}
                 >
                   {perceptStatus === "connected"
-                    ? "Live Full-Duplex"
+                    ? perceptAgentJoined
+                      ? "Agent Active"
+                      : "Waiting for agent.py…"
                     : perceptStatus === "connecting"
                       ? "Connecting…"
                       : perceptConfigured
