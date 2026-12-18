@@ -401,18 +401,34 @@ export default function HomePage() {
     [percept, dispatchAgent, setTimedActionStatus]
   );
 
+  const handleCancelPending = useCallback(() => {
+    setPendingConfirm(null);
+  }, []);
+
+  const handleConfirmPending = useCallback(async () => {
+    if (!pendingConfirm) return;
+    const ev = pendingConfirm;
+    setPendingConfirm(null);
+    await commitSign(ev);
+  }, [pendingConfirm, commitSign]);
+
   const handleSignTrigger = async (ev: SignEvent) => {
+    // Confirm modal is open: thumbs-up / nod = send, thumbs-down / shake = decline
+    if (pendingConfirm) {
+      if (ev.gesture === "Thumb_Down" || ev.gesture === "Head_Shake") {
+        handleCancelPending();
+        return;
+      }
+      if (ev.gesture === "Thumb_Up" || ev.gesture === "Head_Nod") {
+        await handleConfirmPending();
+        return;
+      }
+      return;
+    }
     if (isHighStakesSign(ev)) {
       setPendingConfirm(ev);
       return;
     }
-    await commitSign(ev);
-  };
-
-  const handleConfirmPending = async () => {
-    if (!pendingConfirm) return;
-    const ev = pendingConfirm;
-    setPendingConfirm(null);
     await commitSign(ev);
   };
 
@@ -652,15 +668,10 @@ export default function HomePage() {
             customSigns={customSigns}
             onUpdateCustomSigns={setCustomSigns}
             suggestedSigns={session.suggestedSigns}
-            busy={busy || pendingConfirm !== null}
+            busy={busy}
             callLive={isCallLive}
             perceptCameraShared={percept.cameraShared}
             startCameraSignal={startCameraSignal}
-            onCameraStarted={() => {
-              if (percept.configured && percept.status === "disconnected") {
-                void startPerceptSession();
-              }
-            }}
             onSignTrigger={(ev: SignEvent) => void handleSignTrigger(ev)}
             onSendWhisper={(text) => void handleUserWhisper(text)}
             onCameraSnap={(imageBase64, prompt) =>
@@ -752,10 +763,13 @@ export default function HomePage() {
             <p className="mt-3 border-l-2 border-[var(--tally)] bg-[var(--canvas)] py-2 pl-3 text-sm leading-relaxed text-[var(--ink)]">
               {pendingConfirm.meaning}
             </p>
-            <div className="mt-5 flex gap-2">
+            <p className="mt-2 text-xs text-[var(--ink-muted)]">
+              Thumbs up to send · thumbs down to cancel
+            </p>
+            <div className="mt-4 flex gap-2">
               <button
                 type="button"
-                onClick={() => setPendingConfirm(null)}
+                onClick={handleCancelPending}
                 className="flex-1 border border-[var(--hairline)] px-4 py-3 text-sm font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
               >
                 Cancel

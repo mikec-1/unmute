@@ -101,61 +101,56 @@ export function AslComposer({video, active, connected, busy, send}: {
     finally { lock.current = false; setSending(false); }
   }
 
-  // pb-10 keeps the last row clear of Next's dev badge in the bottom-left corner.
+  // Floats over the camera picture, so every control is see-through and the text carries a shadow.
+  const glass = "border border-white/40 bg-black/30 backdrop-blur-sm";
   return (
-    <div className="grid max-h-[45vh] gap-2 overflow-y-auto pb-10 text-sm">
-      <p role="status">{messages[status]}</p>
+    <div className="grid gap-1.5 text-sm text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]">
+      <p role="status" className="font-medium">
+        {armed ? `Recording “${armed}”: sign it, lower your hands, repeat. Press it again to stop.` : messages[status]}
+      </p>
+      <p aria-live="polite" className="text-xs">{notice}</p>
       {words.length > 0 && <div className="flex flex-wrap gap-2">
         {words.map(word => (
           <button type="button" key={word} disabled={sending || draft.length + word.length + 1 > 300}
-            className="border border-current bg-current/10 px-3 py-2 font-semibold hover:bg-current/20"
+            className={`${glass} border-white px-3 py-2 font-semibold hover:bg-black/50`}
             onClick={() => {
               setDraft(prev => (prev.trimEnd() + " " + word).trim());
               setNotice(""); setWords([]); setStatus("ready");
             }}>{word}</button>
         ))}
       </div>}
-      <label className="grid gap-1">Review your message
-        <textarea rows={2} maxLength={300} disabled={sending} value={draft}
-          className="border border-current/30 bg-transparent p-2 text-inherit"
-          placeholder="Choose words above or type here"
-          onChange={e => { setNotice(""); setDraft(e.target.value); }} />
-      </label>
-      <p className="text-xs opacity-70">
-        {connected ? "The agent may rephrase your message or act on it. Check it before sending." : "Connect to Percept to send this message."}
-      </p>
       <div className="flex gap-2">
-        <button type="button" disabled={sending} className="px-3"
+        <textarea rows={1} maxLength={300} disabled={sending} value={draft}
+          aria-label="Review your message"
+          className={`${glass} min-w-0 flex-1 resize-none px-2 py-1.5 text-white placeholder:text-white/70`}
+          placeholder="Choose a phrase above or type here"
+          onChange={e => { setNotice(""); setDraft(e.target.value); }} />
+        <button type="button" disabled={sending} className={`${glass} px-3`}
           onClick={() => {setDraft("");setNotice("");}}>Clear</button>
         <button type="button" disabled={!canSend} onClick={submit}
-          className="flex-1 border border-current bg-current/10 p-2 font-semibold hover:bg-current/20 disabled:opacity-40">
-          {sending ? "Sending…" : "Send to agent"}
+          title="The agent may rephrase your message or act on it. Check it before sending."
+          className={`${glass} px-4 font-semibold hover:bg-black/50 disabled:opacity-50`}>
+          {sending ? "Sending…" : connected ? "Send to agent" : "Connect to send"}
         </button>
       </div>
-      <p aria-live="polite" className="text-xs font-medium">{notice}</p>
-      <details className="border border-current/20 p-2">
-        <summary className="cursor-pointer">Teach signs</summary>
-        <p className="my-2 text-xs opacity-70">
-          {armed ? `Recording “${armed}”: sign it, lower your hands, repeat. Press it again to stop.`
-            : `Pick a phrase, then sign it. Each needs ${MIN_TAKES} takes. Takes stay in this browser.`}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {PHRASES.map(phrase => {
-            const count = taught[phrase]?.length ?? 0;
-            return (
-              <button type="button" key={phrase} aria-pressed={armed === phrase}
-                className="border border-current/30 px-3 py-1.5 aria-pressed:border-current aria-pressed:bg-current/20"
-                onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
-                {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
-              </button>
-            );
-          })}
-          <button type="button" className="px-3 opacity-70"
-            onClick={() => { setArmed(null); saveTaught({}); setNotice("Taught signs cleared."); }}>
-            Clear taught
-          </button>
-        </div>
-      </details>
+      {/* pl-12 keeps the first button clear of Next's dev badge in the bottom-left corner. */}
+      <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs" role="group" aria-label="Teach signs">
+        <span>Teach ({MIN_TAKES} takes each):</span>
+        {PHRASES.map(phrase => {
+          const count = taught[phrase]?.length ?? 0;
+          return (
+            <button type="button" key={phrase} aria-pressed={armed === phrase}
+              className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-red-600/70`}
+              onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
+              {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
+            </button>
+          );
+        })}
+        <button type="button" className="px-2 py-1 underline"
+          onClick={() => { setArmed(null); saveTaught({}); setNotice("Taught signs cleared."); }}>
+          Clear taught
+        </button>
+      </div>
     </div>
   );
 }
