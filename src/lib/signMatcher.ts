@@ -150,6 +150,15 @@ export class SignCutter {
 
   get signing(): boolean { return this.frames.length > 0; }
 
+  /**
+   * The sign in progress, resampled like a finished take, so matchPercent can
+   * run before the hands drop. Null until at least two frames have arrived.
+   */
+  preview(): number[] | null {
+    if (this.frames.length < 2) return null;
+    return toSample(this.frames);
+  }
+
   reset(): void { this.frames = []; }
 
   /** Feed one frame. Returns "start" when a sign begins, a finished sample, "short" for a blip, or null. */

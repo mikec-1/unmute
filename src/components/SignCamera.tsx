@@ -508,7 +508,14 @@ export function SignCamera({
   const onCameraStartedRef = useRef(onCameraStarted);
   onCameraStartedRef.current = onCameraStarted;
   // The last trained sign that was recognised or recorded, shown in the same overlay as the shortcuts.
-  const [signSeen, setSignSeen] = useState<{ label: string; detail: string; id: number } | null>(null);
+  const [signSeen, setSignSeen] = useState<{
+    label: string;
+    detail: string;
+    percent: number;
+    id: number;
+  } | null>(null);
+  // Closest trained phrase while the hands are still up. The ring shows this, not hold time.
+  const [liveMatch, setLiveMatch] = useState<{ phrase: string; percent: number } | null>(null);
 
   const [cameraOn, setCameraOn] = useState(false);
   const cameraOnRef = useRef(false);
@@ -518,7 +525,10 @@ export function SignCamera({
   >("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [liveGesture, setLiveGesture] = useState<GestureKey | null>(null);
-  const [holdProgress, setHoldProgress] = useState(0);
+  // Hold time still decides when a shortcut fires. It is not the number on the ring.
+  const [, setHoldProgress] = useState(0);
+  // MediaPipe score for the shortcut on screen. Hold time still decides when it fires.
+  const [gestureScore, setGestureScore] = useState(0);
   const [relayedToast, setRelayedToast] = useState<{
     label: string;
     id: number;
@@ -1203,6 +1213,7 @@ export function SignCamera({
                 hs.gesture = null;
                 hs.lastSeenAt = 0;
                 setLiveGesture(null);
+                setGestureScore(0);
                 setHoldProgress(0);
               } else {
                 let hm: HandMetrics | null = null;
@@ -1247,6 +1258,7 @@ export function SignCamera({
                       gestureWindowRef.current = [];
                       setHoldProgress(0);
                       setLiveGesture("Open_Palm");
+                      setGestureScore(Math.round((topGesture?.score ?? 0) * 100));
                       const meaning =
                         customSignsRef.current.Open_Palm ||
                         GESTURE_META.Open_Palm.shortLabel;
@@ -1279,6 +1291,7 @@ export function SignCamera({
                   gestureWindowRef.current = [];
                   setHoldProgress(0);
                   setLiveGesture(latestHeadMotion);
+                  setGestureScore(Math.round((topGesture?.score ?? 0) * 100));
                   const meaning =
                     customSignsRef.current[latestHeadMotion] ||
                     GESTURE_META[latestHeadMotion].shortLabel;
@@ -1287,6 +1300,7 @@ export function SignCamera({
                   setSignSeen({
                     label: meaning,
                     detail: latestHeadMotion === "Head_Nod" ? "Head nod" : "Head shake",
+                    percent: 100,
                     id: seenId,
                   });
                   setTimeout(
@@ -1323,6 +1337,7 @@ export function SignCamera({
                   setHoldProgress(0);
                 } else if (stableDetected) {
                   setLiveGesture(stableDetected);
+                  setGestureScore(Math.round((topGesture?.score ?? 0) * 100));
                   if (now - hs.lastFiredAt < COOLDOWN_MS) {
                     setHoldProgress(0);
                   } else if (hs.gesture === stableDetected) {
@@ -1368,6 +1383,7 @@ export function SignCamera({
                   hs.gesture = null;
                   hs.lastSeenAt = 0;
                   setLiveGesture(null);
+                  setGestureScore(0);
                   setHoldProgress(0);
                 }
               }
@@ -1440,8 +1456,35 @@ export function SignCamera({
     setWhisperText("");
   };
 
+  const confidence =
+    mode === "call" && cameraOn && !setupActive
+      ? liveMatch
+        ? {
+            label: liveMatch.phrase,
+            detail: "Closest phrase",
+            percent: liveMatch.percent,
+          }
+        : signSeen
+          ? {
+              label: signSeen.label,
+              detail: signSeen.detail,
+              percent: signSeen.percent,
+            }
+          : liveGesture
+            ? {
+                label: CLEAN_LABELS[liveGesture],
+                detail: customSigns[liveGesture] || "Recognition confidence",
+                percent: gestureScore,
+              }
+            : {
+                label: "No sign",
+                detail: "Recognition confidence",
+                percent: 0,
+              }
+      : null;
+  const ringPercent = confidence && confidence.percent > 0 ? confidence.percent : 0;
   const ringOffset =
-    RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
+    RING_CIRCUMFERENCE - (ringPercent / 100) * RING_CIRCUMFERENCE;
 
   return (
     <aside className="relative flex h-full min-h-[70vh] flex-col bg-[var(--booth)] text-white lg:min-h-0">
@@ -1472,11 +1515,15 @@ export function SignCamera({
               video={videoRef}
               active={cameraOn}
               connected={connected}
-              onSeen={(label, detail) => {
+              onSeen={(label, detail, percent) => {
                 const id = Date.now();
-                setSignSeen({ label, detail, id });
+                setLiveMatch(null);
+                setSignSeen({ label, detail, percent, id });
                 // Same 2.4 s as the "Relayed" toast on main.
                 setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
+              }}
+              onLive={(phrase, percent) => {
+                setLiveMatch(phrase ? { phrase, percent } : null);
               }}
               onWord={(word) => {
                 // A confident trained sign is spoken at once, like a shortcut gesture.
@@ -1701,41 +1748,32 @@ export function SignCamera({
         </AnimatePresence>
 
         <AnimatePresence>
-          {signSeen && mode === "call" && !setupActive && (
+          {confidence && (
             <motion.div
-              key="sign-seen"
+              key="recognition-confidence"
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
               role="status"
-              className="absolute inset-x-0 bottom-0 z-20 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
-            >
-              <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
-                {signSeen.label}
-              </p>
-              <p className="truncate text-xs text-white/60">{signSeen.detail}</p>
-            </motion.div>
-          )}
-          {liveGesture && !signSeen && mode === "call" && !setupActive && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.15 }}
-              className="absolute inset-x-0 bottom-11 z-10 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+              className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
             >
               <div className="min-w-0">
                 <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
-                  {CLEAN_LABELS[liveGesture]}
+                  {confidence.label}
                 </p>
-                <p className="truncate text-xs text-white/60">
-                  {customSigns[liveGesture]}
-                </p>
+                <p className="truncate text-xs text-white/60">{confidence.detail}</p>
               </div>
 
-              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
-                <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36">
+              <div
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center"
+                aria-label={
+                  confidence.percent < 0
+                    ? confidence.detail
+                    : `${confidence.label} ${confidence.percent}% confidence`
+                }
+              >
+                <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36" aria-hidden>
                   <circle
                     cx="18"
                     cy="18"
@@ -1758,7 +1796,7 @@ export function SignCamera({
                   />
                 </svg>
                 <span className="tabular-nums absolute font-mono text-[9px] font-medium text-white">
-                  {Math.round(holdProgress)}%
+                  {confidence.percent < 0 ? "—" : `${confidence.percent}%`}
                 </span>
               </div>
             </motion.div>
