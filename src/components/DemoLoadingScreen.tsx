@@ -476,7 +476,7 @@ export function DemoLoadingScreen({
     window.addEventListener("resize", resize);
 
     const draw = (now: number) => {
-      const elapsed = now - start;
+      const elapsed = Math.max(0, now - start);
       const t = Math.min(1, elapsed / durationMs);
       if (now - lastUi > 80) {
         lastUi = now;
@@ -505,7 +505,9 @@ export function DemoLoadingScreen({
         ctx.stroke();
       }
 
-      const cycleIndex = Math.floor(elapsed / cycle) % POSES.length;
+      const cycleIndex =
+        ((Math.floor(elapsed / cycle) % POSES.length) + POSES.length) %
+        POSES.length;
       const cycleT = (elapsed % cycle) / cycle;
       const from = POSES[cycleIndex];
       const to = POSES[(cycleIndex + 1) % POSES.length];
