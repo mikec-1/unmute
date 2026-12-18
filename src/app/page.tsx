@@ -2,48 +2,43 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Calendar,
   Eye,
   Phone,
+  PhoneCall,
   PhoneOff,
   RotateCcw,
 } from "lucide-react";
-import { AgentTracePanel } from "@/components/AgentTracePanel";
-import { CallPanel, type CallActionStatus } from "@/components/CallPanel";
+import {
+  CallPanel,
+  type DemoPhase,
+  type ProductTab,
+} from "@/components/CallPanel";
 import { DemoLoadingScreen } from "@/components/DemoLoadingScreen";
 import { SignCamera } from "@/components/SignCamera";
 import {
+  playConnectChime,
+  playDialRingtone,
+  speakDemoTurns,
+  type DemoTurn,
+} from "@/lib/audioCues";
+import {
   createInitialCalendarEvents,
   DEFAULT_CUSTOM_SIGNS,
-  DEMO_PRESETS,
 } from "@/lib/presets";
 import { useLiveKitPercept } from "@/lib/useLiveKitPercept";
 import type {
-  AgentInputType,
-  AgentResponse,
   AppMode,
   CustomSignMap,
   GestureKey,
+  MessageTone,
   SessionState,
   SignEvent,
 } from "@/lib/types";
 
-const HIGH_STAKES_GESTURES = new Set<GestureKey>([
-  "Thumb_Up",
-  "Head_Nod",
-  "ILoveYou",
-]);
-
-function isHighStakesSign(ev: SignEvent): boolean {
-  if (HIGH_STAKES_GESTURES.has(ev.gesture)) return true;
-  const m = ev.meaning.toLowerCase();
-  return /\b(book|confirm|email)\b/.test(m);
-}
-
 const INITIAL_UI_STATE: SessionState = {
   activeMode: "call",
-  activeGoal: DEMO_PRESETS[0].goal,
-  targetBusiness: DEMO_PRESETS[0].targetBusiness,
+  activeGoal: "",
+  targetBusiness: "Live Call",
   userName: "Mike",
   userEmail: "mike@example.com",
   callActive: false,
@@ -52,15 +47,19 @@ const INITIAL_UI_STATE: SessionState = {
   calendar: createInitialCalendarEvents(),
   emails: [],
   pendingUserSigns: [],
-  lastGuidance: "14:00–15:30 busy · 17:00 free",
-  suggestedSigns: ["Thumb_Up", "Fingers_5", "Closed_Fist"],
+  lastGuidance:
+    "Start a Live Call or Demo a Call — your signs, head nods, and ASL phrases will speak for you.",
+  suggestedSigns: ["Thumb_Up", "Thumb_Down", "Closed_Fist"],
 };
 
-function getPresetShortLabel(id: string, fallback: string): string {
-  if (id === "doctor-huber") return "Dr. Huber";
-  if (id === "figlmueller") return "Figlmüller";
-  if (id === "heating-tech") return "WienTherm";
-  return fallback;
+interface DemoCallApiResponse {
+  stage: string;
+  turns: DemoTurn[];
+  guidance: string;
+  suggestedSigns: GestureKey[];
+  tone: MessageTone;
+  state: SessionState;
+  error?: string;
 }
 
 function formatTimer(seconds: number): string {
@@ -73,18 +72,16 @@ function formatTimer(seconds: number): string {
 
 export default function HomePage() {
   const [session, setSession] = useState<SessionState>(INITIAL_UI_STATE);
+  const [activeTab, setActiveTab] = useState<ProductTab>("live");
   const [mode, setMode] = useState<AppMode>("call");
-  const [targetBusiness, setTargetBusiness] = useState(
-    DEMO_PRESETS[0].targetBusiness
-  );
-  const [goal, setGoal] = useState(DEMO_PRESETS[0].goal);
+  const [targetBusiness, setTargetBusiness] = useState("Live Call");
+  const [goal, setGoal] = useState("");
   const [customSigns, setCustomSigns] = useState<CustomSignMap>(
     DEFAULT_CUSTOM_SIGNS
   );
   const [busy, setBusy] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [startCameraSignal, setStartCameraSignal] = useState(0);
   const [liveCaption, setLiveCaption] = useState<string | null>(null);
@@ -92,11 +89,15 @@ export default function HomePage() {
     "agent" | "receptionist" | null
   >(null);
   const [agentSpeaking, setAgentSpeaking] = useState(false);
-  const [actionStatus, setActionStatus] = useState<CallActionStatus>("idle");
-  const [pendingConfirm, setPendingConfirm] = useState<SignEvent | null>(null);
   const [showDemoLoader, setShowDemoLoader] = useState(true);
+  const [demoPhase, setDemoPhase] = useState<DemoPhase>("idle");
+  const [, setDemoStage] = useState("");
+
   const speakingClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const actionClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const demoCancelRef = useRef<(() => void) | null>(null);
+  const ringtoneStopRef = useRef<(() => void) | null>(null);
+  const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const demoRunIdRef = useRef(0);
 
   const markAgentSpeaking = useCallback((active: boolean, holdMs = 2800) => {
     if (speakingClearRef.current) {
@@ -114,17 +115,22 @@ export default function HomePage() {
     }, holdMs);
   }, []);
 
-  const setTimedActionStatus = useCallback((status: CallActionStatus) => {
-    if (actionClearRef.current) {
-      clearTimeout(actionClearRef.current);
-      actionClearRef.current = null;
+  const stopDemoPlayback = useCallback(() => {
+    if (ringTimerRef.current) {
+      clearTimeout(ringTimerRef.current);
+      ringTimerRef.current = null;
     }
-    setActionStatus(status);
-    if (status === "idle") return;
-    actionClearRef.current = setTimeout(() => {
-      setActionStatus("idle");
-      actionClearRef.current = null;
-    }, 8000);
+    if (ringtoneStopRef.current) {
+      ringtoneStopRef.current();
+      ringtoneStopRef.current = null;
+    }
+    if (demoCancelRef.current) {
+      demoCancelRef.current();
+      demoCancelRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
   }, []);
 
   const refreshState = useCallback(async () => {
@@ -137,7 +143,9 @@ export default function HomePage() {
           lastGuidance:
             data.state!.toolTraces.length === 0 &&
             data.state!.messages.length === 0 &&
-            prev.lastGuidance.startsWith("Live call active")
+            (prev.lastGuidance.startsWith("Live call") ||
+              prev.lastGuidance.startsWith("Waiting for them") ||
+              prev.lastGuidance.startsWith("Connected to"))
               ? prev.lastGuidance
               : data.state!.lastGuidance,
           messages:
@@ -174,12 +182,18 @@ export default function HomePage() {
       }));
     },
     onAgentEvent: (event) => {
-      if (event.type === "tool_executed" && event.tool) {
-        if (event.tool === "book_calendar_event") {
-          setTimedActionStatus("booking");
-        } else if (event.tool === "send_confirmation_email") {
-          setTimedActionStatus("emailing");
-        }
+      if (event.type === "callee_joined") {
+        playConnectChime();
+        setLiveCaption("Phone connected — Unmute is greeting them now.");
+        setLiveCaptionSpeaker("agent");
+        setSession((prev) => ({
+          ...prev,
+          lastGuidance:
+            "Caller connected — use signs, head nods, or ASL words to respond.",
+        }));
+      } else if (event.type === "callee_left") {
+        setLiveCaption("Caller disconnected.");
+        setLiveCaptionSpeaker("agent");
       }
       void refreshState();
     },
@@ -188,50 +202,34 @@ export default function HomePage() {
   useEffect(() => {
     return () => {
       if (speakingClearRef.current) clearTimeout(speakingClearRef.current);
-      if (actionClearRef.current) clearTimeout(actionClearRef.current);
+      stopDemoPlayback();
     };
-  }, []);
+  }, [stopDemoPlayback]);
 
-  const isCallLive = percept.status === "connected" || session.callActive;
+  const isCallLive =
+    percept.status === "connected" ||
+    demoPhase === "connected" ||
+    (activeTab !== "demo" && session.callActive);
+
+  const isAnyCallActive =
+    isCallLive || demoPhase === "dialing" || demoPhase === "ringing";
 
   // Live call duration timer
   useEffect(() => {
     if (!isCallLive) {
       setElapsedSeconds(0);
-      setLiveCaption(null);
-      setLiveCaptionSpeaker(null);
+      if (demoPhase === "idle" && percept.status === "disconnected") {
+        setLiveCaption(null);
+        setLiveCaptionSpeaker(null);
+      }
       markAgentSpeaking(false);
-      setTimedActionStatus("idle");
-      setPendingConfirm(null);
       return;
     }
     const timer = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, [isCallLive, markAgentSpeaking, setTimedActionStatus]);
-
-  const speakText = useCallback(
-    (text: string, opts?: { force?: boolean }) => {
-      if (
-        (!opts?.force && percept.status === "connected") ||
-        !autoSpeak ||
-        typeof window === "undefined" ||
-        !("speechSynthesis" in window) ||
-        !text.trim()
-      ) {
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 1.03;
-      utter.onstart = () => markAgentSpeaking(true, 12000);
-      utter.onend = () => markAgentSpeaking(false);
-      window.speechSynthesis.speak(utter);
-      markAgentSpeaking(true, Math.min(12000, Math.max(2500, text.length * 55)));
-    },
-    [autoSpeak, percept.status, markAgentSpeaking]
-  );
+  }, [isCallLive, demoPhase, percept.status, markAgentSpeaking]);
 
   // Initial sync from server session store
   useEffect(() => {
@@ -240,9 +238,16 @@ export default function HomePage() {
       .then((data: { state?: SessionState }) => {
         if (data.state) {
           setSession(data.state);
-          if (data.state.activeMode) setMode(data.state.activeMode);
-          if (data.state.targetBusiness) setTargetBusiness(data.state.targetBusiness);
-          if (data.state.activeGoal) setGoal(data.state.activeGoal);
+          if (data.state.activeMode === "vision") {
+            setMode("vision");
+            setActiveTab("vision");
+          }
+          if (data.state.targetBusiness) {
+            setTargetBusiness(data.state.targetBusiness);
+          }
+          if (typeof data.state.activeGoal === "string") {
+            setGoal(data.state.activeGoal);
+          }
         }
       })
       .catch(() => {
@@ -250,102 +255,327 @@ export default function HomePage() {
       });
   }, []);
 
-  // Poll session state during active calls
+  // Poll session state during active LiveKit calls (not during demo turn playback)
   useEffect(() => {
-    if (!session.callActive && percept.status !== "connected") return;
+    if (percept.status !== "connected") return;
     const timer = setInterval(() => {
       void refreshState();
     }, 2500);
     return () => clearInterval(timer);
-  }, [session.callActive, percept.status, refreshState]);
+  }, [percept.status, refreshState]);
 
-  const dispatchAgent = useCallback(
-    async (params: {
-      inputType: AgentInputType;
-      payload: string;
-      gesture?: GestureKey;
-      imageBase64?: string;
-    }) => {
-      setBusy(true);
-      setErrorBanner(null);
-      const forceSpeak =
-        params.inputType === "camera_frame" || mode === "vision";
-      if (forceSpeak) {
-        markAgentSpeaking(true, 15000);
+  const endDemoCall = useCallback(async () => {
+    demoRunIdRef.current += 1;
+    stopDemoPlayback();
+    setDemoPhase("idle");
+    setDemoStage("");
+    setLiveCaption(null);
+    setLiveCaptionSpeaker(null);
+    markAgentSpeaking(false);
+    try {
+      const res = await fetch("/api/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callActive: false }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        state?: SessionState;
+      };
+      if (data.state) {
+        setSession(data.state);
       }
-      try {
-        const res = await fetch("/api/agent", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode,
-            inputType: params.inputType,
-            payload: params.payload,
-            gesture: params.gesture,
-            goal,
-            targetBusiness,
-            customSigns,
-            imageBase64: params.imageBase64,
-          }),
-        });
-        const data = (await res.json()) as {
-          response?: AgentResponse;
-          state?: SessionState;
-          error?: string;
-        };
-        if (!res.ok || data.error) {
-          throw new Error(data.error || "Agent request failed");
-        }
-        if (data.state) {
-          setSession(data.state);
-          const lastTool = data.state.toolTraces[data.state.toolTraces.length - 1];
-          if (lastTool?.toolName?.includes("book_calendar")) {
-            setTimedActionStatus("booking");
-          } else if (lastTool?.toolName?.includes("send_confirmation_email")) {
-            setTimedActionStatus("emailing");
+    } catch {
+      // ignore reset errors
+    }
+  }, [markAgentSpeaking, stopDemoPlayback]);
+
+  const playDemoTurnsProgressively = useCallback(
+    (
+      runId: number,
+      turns: DemoTurn[],
+      finalState: SessionState,
+      finalStage: string
+    ) => {
+      const baseCount = Math.max(0, finalState.messages.length - turns.length);
+      setSession({
+        ...finalState,
+        messages: finalState.messages.slice(0, baseCount),
+      });
+
+      demoCancelRef.current = speakDemoTurns(turns, {
+        enabled: autoSpeak,
+        onTurnStart: (turn, index) => {
+          if (demoRunIdRef.current !== runId) return;
+          setLiveCaption(turn.text);
+          setLiveCaptionSpeaker(turn.speaker);
+          markAgentSpeaking(turn.speaker === "agent", 12000);
+          const nextSliceEnd = Math.min(
+            finalState.messages.length,
+            baseCount + index + 1
+          );
+          setSession((prev) => ({
+            ...prev,
+            messages: finalState.messages.slice(0, nextSliceEnd),
+          }));
+        },
+        onAllDone: () => {
+          if (demoRunIdRef.current !== runId) return;
+          demoCancelRef.current = null;
+          markAgentSpeaking(false);
+          setSession(finalState);
+          if (finalStage === "ended") {
+            setDemoPhase("ended");
           }
-        }
-        const spoken =
-          data.response?.spokenReply || data.response?.guidanceForUser;
-        if (spoken) {
-          setLiveCaption(spoken);
-          setLiveCaptionSpeaker("agent");
-          speakText(spoken, { force: forceSpeak });
-        }
-      } catch (err) {
-        setErrorBanner(
-          err instanceof Error ? err.message : "Failed to reach Agent API"
-        );
-        if (forceSpeak) markAgentSpeaking(false);
-      } finally {
-        setBusy(false);
-      }
+        },
+      });
     },
-    [
-      mode,
-      goal,
-      targetBusiness,
-      customSigns,
-      speakText,
-      markAgentSpeaking,
-      setTimedActionStatus,
-    ]
+    [autoSpeak, markAgentSpeaking]
   );
 
-  const handleSelectPreset = (presetId: string) => {
-    const found = DEMO_PRESETS.find((p) => p.id === presetId);
-    if (!found) return;
-    setTargetBusiness(found.targetBusiness);
-    setGoal(found.goal);
-  };
+  const startDemoCall = useCallback(async () => {
+    demoRunIdRef.current += 1;
+    const runId = demoRunIdRef.current;
 
-  const handleResetDemo = async () => {
-    setErrorBanner(null);
     if (percept.status === "connected") {
       await percept.disconnect();
     }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
+    stopDemoPlayback();
+
+    setActiveTab("demo");
+    setMode("call");
+    setErrorBanner(null);
+    setStartCameraSignal((n) => n + 1);
+
+    setDemoPhase("dialing");
+    setDemoStage("");
+    setLiveCaption("Dialing demo call…");
+    setLiveCaptionSpeaker("agent");
+    setSession((prev) => ({
+      ...prev,
+      messages: [],
+      callActive: false,
+      lastGuidance: "Dialing demo call…",
+    }));
+
+    ringTimerRef.current = setTimeout(() => {
+      if (demoRunIdRef.current !== runId) return;
+      setDemoPhase("ringing");
+      setLiveCaption("Ringing…");
+      ringtoneStopRef.current = playDialRingtone({ rings: 2 });
+    }, 450);
+
+    try {
+      const fetchPromise = fetch("/api/demo-call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "dial",
+          userName: session.userName,
+          userEmail: session.userEmail,
+        }),
+      });
+      const minRingWait = new Promise<void>((resolve) => {
+        setTimeout(resolve, 1600);
+      });
+
+      const [res] = await Promise.all([fetchPromise, minRingWait]);
+      if (demoRunIdRef.current !== runId) return;
+
+      if (ringTimerRef.current) {
+        clearTimeout(ringTimerRef.current);
+        ringTimerRef.current = null;
+      }
+      if (ringtoneStopRef.current) {
+        ringtoneStopRef.current();
+        ringtoneStopRef.current = null;
+      }
+
+      const data = (await res.json().catch(() => ({}))) as Partial<DemoCallApiResponse>;
+      if (!res.ok || !data.state || !Array.isArray(data.turns)) {
+        throw new Error(data.error || "Could not start demo call");
+      }
+
+      playConnectChime();
+      setDemoPhase("connected");
+      setDemoStage(data.stage || "greeting");
+      playDemoTurnsProgressively(
+        runId,
+        data.turns,
+        data.state,
+        data.stage || "greeting"
+      );
+    } catch (err) {
+      if (demoRunIdRef.current !== runId) return;
+      stopDemoPlayback();
+      setDemoPhase("idle");
+      setLiveCaption(null);
+      setLiveCaptionSpeaker(null);
+      setErrorBanner(
+        err instanceof Error ? err.message : "Could not start demo call"
+      );
+    }
+  }, [
+    percept,
+    playDemoTurnsProgressively,
+    session.userEmail,
+    session.userName,
+    stopDemoPlayback,
+  ]);
+
+  const sendDemoSignal = useCallback(
+    async (payload: { gesture?: GestureKey; text?: string }) => {
+      if (demoPhase !== "connected") return;
+      const runId = demoRunIdRef.current;
+      stopDemoPlayback();
+      setBusy(true);
+      setErrorBanner(null);
+
+      setSession((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages,
+          {
+            id: `demo-sign-${Date.now()}`,
+            speaker: "user_sign",
+            text: payload.text || payload.gesture || "Signal",
+            timestamp: new Date().toISOString(),
+            tone: "neutral",
+            gesture: payload.gesture,
+          },
+        ],
+      }));
+
+      try {
+        const res = await fetch("/api/demo-call", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "user_signal",
+            gesture: payload.gesture,
+            text: payload.text,
+          }),
+        });
+        if (demoRunIdRef.current !== runId) return;
+
+        const data = (await res.json().catch(() => ({}))) as Partial<DemoCallApiResponse>;
+        if (!res.ok || !data.state || !Array.isArray(data.turns)) {
+          throw new Error(data.error || "Demo call signal failed");
+        }
+
+        setDemoStage(data.stage || "");
+        playDemoTurnsProgressively(
+          runId,
+          data.turns,
+          data.state,
+          data.stage || ""
+        );
+      } catch (err) {
+        if (demoRunIdRef.current !== runId) return;
+        setErrorBanner(
+          err instanceof Error ? err.message : "Demo call signal failed"
+        );
+      } finally {
+        if (demoRunIdRef.current === runId) {
+          setBusy(false);
+        }
+      }
+    },
+    [demoPhase, playDemoTurnsProgressively, stopDemoPlayback]
+  );
+
+  const startLiveCall = useCallback(async () => {
+    if (
+      !percept.configured ||
+      percept.status === "connected" ||
+      percept.status === "connecting"
+    ) {
+      return;
+    }
+    await endDemoCall();
+    setActiveTab("live");
+    setMode("call");
+    setErrorBanner(null);
+    setStartCameraSignal((n) => n + 1);
+
+    const cleanTarget = targetBusiness.trim() || "Live Call";
+    const res = await fetch("/api/state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "reset",
+        activeMode: "call",
+        targetBusiness: cleanTarget,
+        activeGoal: goal,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      state?: SessionState;
+    };
+    if (data.state) {
+      setSession({
+        ...data.state,
+        lastGuidance:
+          "Waiting for them to answer — share the QR code or open the phone tab.",
+      });
+    }
+
+    await percept.connect({
+      mode: "call",
+      targetBusiness: cleanTarget,
+      goal,
+      userName: session.userName,
+      userEmail: session.userEmail,
+      publishCamera: false,
+      callKind: "live",
+      listenIdentity: "receptionist",
+      startMicMuted: true,
+    });
+  }, [
+    endDemoCall,
+    goal,
+    percept,
+    session.userEmail,
+    session.userName,
+    targetBusiness,
+  ]);
+
+  const startVisionSession = useCallback(async () => {
+    await endDemoCall();
+    setActiveTab("vision");
+    setMode("vision");
+    setErrorBanner(null);
+    setStartCameraSignal((n) => n + 1);
+
+    if (
+      percept.configured &&
+      percept.status !== "connected" &&
+      percept.status !== "connecting"
+    ) {
+      await percept.connect({
+        mode: "vision",
+        targetBusiness,
+        goal,
+        userName: session.userName,
+        userEmail: session.userEmail,
+        publishCamera: true,
+        callKind: "demo",
+        startMicMuted: false,
+      });
+    }
+  }, [
+    endDemoCall,
+    goal,
+    percept,
+    session.userEmail,
+    session.userName,
+    targetBusiness,
+  ]);
+
+  const handleResetDemo = async () => {
+    setErrorBanner(null);
+    await endDemoCall();
+    if (percept.status === "connected") {
+      await percept.disconnect();
     }
     const res = await fetch("/api/state", {
       method: "POST",
@@ -353,7 +583,7 @@ export default function HomePage() {
       body: JSON.stringify({
         action: "reset",
         activeMode: mode,
-        targetBusiness,
+        targetBusiness: targetBusiness.trim() || "Live Call",
         activeGoal: goal,
       }),
     });
@@ -361,8 +591,18 @@ export default function HomePage() {
     if (data.state) setSession(data.state);
   };
 
-  const handleModeChange = async (nextMode: AppMode) => {
+  const handleTabChange = async (nextTab: ProductTab) => {
+    if (nextTab === activeTab) return;
+
+    if (activeTab === "demo" && demoPhase !== "idle") {
+      await endDemoCall();
+    }
+
+    setActiveTab(nextTab);
+    const nextMode: AppMode = nextTab === "vision" ? "vision" : "call";
     setMode(nextMode);
+    setErrorBanner(null);
+
     if (percept.status === "connected") {
       await percept.sendMode(nextMode);
       if (nextMode === "vision" && !percept.cameraShared) {
@@ -371,8 +611,24 @@ export default function HomePage() {
     }
   };
 
-  const commitSign = useCallback(
+  const handleSignTrigger = useCallback(
     async (ev: SignEvent) => {
+      if (!isCallLive) {
+        setSession((prev) => ({
+          ...prev,
+          lastGuidance:
+            activeTab === "demo"
+              ? "Click Demo a Call first — then your signs will speak for you."
+              : "Click Start Live Call first to open a call room.",
+        }));
+        return;
+      }
+
+      if (demoPhase === "connected") {
+        await sendDemoSignal({ gesture: ev.gesture, text: ev.meaning });
+        return;
+      }
+
       if (percept.status === "connected") {
         await percept.sendSign(ev.gesture, ev.meaning);
         setSession((prev) => ({
@@ -389,52 +645,17 @@ export default function HomePage() {
             },
           ],
         }));
-        if (isHighStakesSign(ev)) {
-          setTimedActionStatus("booking");
-        }
-        return;
       }
-      await dispatchAgent({
-        inputType: "sign",
-        payload: ev.meaning,
-        gesture: ev.gesture,
-      });
     },
-    [percept, dispatchAgent, setTimedActionStatus]
+    [activeTab, demoPhase, isCallLive, percept, sendDemoSignal]
   );
 
-  const handleCancelPending = useCallback(() => {
-    setPendingConfirm(null);
-  }, []);
-
-  const handleConfirmPending = useCallback(async () => {
-    if (!pendingConfirm) return;
-    const ev = pendingConfirm;
-    setPendingConfirm(null);
-    await commitSign(ev);
-  }, [pendingConfirm, commitSign]);
-
-  const handleSignTrigger = async (ev: SignEvent) => {
-    // Confirm modal is open: thumbs-up / nod = send, thumbs-down / shake = decline
-    if (pendingConfirm) {
-      if (ev.gesture === "Thumb_Down" || ev.gesture === "Head_Shake") {
-        handleCancelPending();
-        return;
-      }
-      if (ev.gesture === "Thumb_Up" || ev.gesture === "Head_Nod") {
-        await handleConfirmPending();
-        return;
-      }
-      return;
-    }
-    if (isHighStakesSign(ev)) {
-      setPendingConfirm(ev);
-      return;
-    }
-    await commitSign(ev);
-  };
-
   const handleUserWhisper = async (text: string, fromASL = false) => {
+    if (demoPhase === "connected") {
+      await sendDemoSignal({ text });
+      return true;
+    }
+
     if (percept.status === "connected") {
       if (!(await percept.sendWhisper(text))) return false;
       setSession((prev) => ({
@@ -452,61 +673,26 @@ export default function HomePage() {
       }));
       return true;
     }
-    if (fromASL) return false;
-    await dispatchAgent({
-      inputType: "text",
-      payload: text,
-    });
-    return true;
-  };
 
-  const startPerceptSession = useCallback(async () => {
-    if (
-      !percept.configured ||
-      percept.status === "connected" ||
-      percept.status === "connecting"
-    ) {
-      return;
-    }
-    setErrorBanner(null);
-    const res = await fetch("/api/state", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "reset",
-        activeMode: mode,
-        targetBusiness,
-        activeGoal: goal,
-      }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      state?: SessionState;
-    };
-    if (data.state) {
-      setSession({
-        ...data.state,
-        lastGuidance: `On call with ${targetBusiness}.`,
-      });
-    }
-    await percept.connect({
-      mode,
-      targetBusiness,
-      goal,
-      userName: session.userName,
-      userEmail: session.userEmail,
-      publishCamera: mode === "vision",
-    });
-  }, [
-    percept,
-    mode,
-    targetBusiness,
-    goal,
-    session.userName,
-    session.userEmail,
-  ]);
+    if (fromASL) return false;
+    setSession((prev) => ({
+      ...prev,
+      lastGuidance: "Start a Live Call or Demo a Call above first.",
+    }));
+    return false;
+  };
 
   const handlePrimaryCallClick = async () => {
     if (percept.status === "connecting") return;
+
+    if (
+      demoPhase === "dialing" ||
+      demoPhase === "ringing" ||
+      demoPhase === "connected"
+    ) {
+      await endDemoCall();
+      return;
+    }
 
     if (percept.status === "connected") {
       await percept.disconnect();
@@ -527,27 +713,16 @@ export default function HomePage() {
       return;
     }
 
-    setStartCameraSignal((n) => n + 1);
-
-    if (percept.configured) {
-      await startPerceptSession();
+    if (activeTab === "live") {
+      await startLiveCall();
       return;
     }
-
-    await dispatchAgent({
-      inputType: "start_call",
-      payload: `Calling ${targetBusiness}: ${goal}`,
-    });
+    if (activeTab === "demo") {
+      await startDemoCall();
+      return;
+    }
+    await startVisionSession();
   };
-
-  const activePreset = DEMO_PRESETS.find(
-    (p) => p.targetBusiness === targetBusiness
-  );
-  const shortTargetName = activePreset
-    ? getPresetShortLabel(activePreset.id, targetBusiness)
-    : (targetBusiness || "Call").split(" ").slice(0, 2).join(" ");
-
-  const bookedCount = session.calendar.filter((c) => c.bookedByAgent).length;
 
   const handleDemoLoaderDone = useCallback(() => {
     setShowDemoLoader(false);
@@ -564,37 +739,46 @@ export default function HomePage() {
             Unmute
           </h1>
 
-          <select
-            aria-label="Call destination"
-            value={activePreset?.id ?? DEMO_PRESETS[0].id}
-            onChange={(e) => handleSelectPreset(e.target.value)}
-            className="max-w-[12rem] truncate border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-sm text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--tally)]"
+          <div
+            role="tablist"
+            aria-label="Unmute mode"
+            className="flex items-center gap-0.5 bg-[var(--canvas)] p-0.5"
           >
-            {DEMO_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {getPresetShortLabel(p.id, p.label)}
-              </option>
-            ))}
-          </select>
-
-          <div className="flex items-center gap-0.5 bg-[var(--canvas)] p-0.5">
             <button
               type="button"
-              onClick={() => void handleModeChange("call")}
+              role="tab"
+              aria-selected={activeTab === "live"}
+              onClick={() => void handleTabChange("live")}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
-                mode === "call"
+                activeTab === "live"
                   ? "bg-[var(--ink)] text-white"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
               <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
-              Call
+              Live Call
             </button>
             <button
               type="button"
-              onClick={() => void handleModeChange("vision")}
+              role="tab"
+              aria-selected={activeTab === "demo"}
+              onClick={() => void handleTabChange("demo")}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
-                mode === "vision"
+                activeTab === "demo"
+                  ? "bg-[var(--ink)] text-white"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              }`}
+            >
+              <PhoneCall className="h-3.5 w-3.5" strokeWidth={1.9} />
+              Demo Call
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "vision"}
+              onClick={() => void handleTabChange("vision")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
+                activeTab === "vision"
                   ? "bg-[var(--ink)] text-white"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
@@ -615,19 +799,7 @@ export default function HomePage() {
 
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-sm font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
-          >
-            <Calendar className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
-            Schedule
-            {bookedCount > 0 && (
-              <span className="tabular-nums text-[var(--live)]">{bookedCount}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleResetDemo}
+            onClick={() => void handleResetDemo()}
             className="inline-flex items-center gap-1.5 px-2 py-1.5 text-sm font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)]"
             title="Reset session"
           >
@@ -639,22 +811,32 @@ export default function HomePage() {
             disabled={busy || percept.status === "connecting"}
             onClick={() => void handlePrimaryCallClick()}
             className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
-              isCallLive
-                ? "bg-[var(--danger)] text-white hover:opacity-90"
-                : "bg-[var(--tally)] text-[var(--booth)] hover:brightness-105"
+              isAnyCallActive
+                ? "bg-[#b91c1c] text-white hover:bg-[#991b1b]"
+                : "bg-[var(--ink)] text-white hover:opacity-90"
             }`}
           >
-            {isCallLive ? (
+            {isAnyCallActive ? (
               <>
                 <PhoneOff className="h-3.5 w-3.5" strokeWidth={1.9} />
-                End
+                End Call
               </>
             ) : percept.status === "connecting" ? (
               <span>Connecting…</span>
-            ) : (
+            ) : activeTab === "live" ? (
               <>
                 <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
-                Call {shortTargetName}
+                Start Live Call
+              </>
+            ) : activeTab === "demo" ? (
+              <>
+                <PhoneCall className="h-3.5 w-3.5" strokeWidth={1.9} />
+                Demo a Call
+              </>
+            ) : (
+              <>
+                <Eye className="h-3.5 w-3.5" strokeWidth={1.9} />
+                Start Vision
               </>
             )}
           </button>
@@ -663,7 +845,7 @@ export default function HomePage() {
 
       {errorBanner && (
         <div className="border-b border-[var(--ink)] bg-[var(--ink)] px-5 py-2 text-xs text-white">
-          <strong className="font-semibold">Error: </strong>
+          <strong className="font-semibold">Notice: </strong>
           {errorBanner}
         </div>
       )}
@@ -671,7 +853,9 @@ export default function HomePage() {
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
         <div className="flex min-h-[72vh] flex-col border-b border-[var(--hairline)] lg:col-span-9 lg:min-h-0 lg:border-b-0 lg:border-r lg:overflow-hidden">
           <SignCamera
-            connected={percept.status === "connected"}
+            connected={
+              percept.status === "connected" || demoPhase === "connected"
+            }
             onAslMessage={(phrase) => handleUserWhisper(phrase, true)}
             mode={mode}
             customSigns={customSigns}
@@ -683,26 +867,43 @@ export default function HomePage() {
             startCameraSignal={startCameraSignal}
             onSignTrigger={(ev: SignEvent) => void handleSignTrigger(ev)}
             onSendWhisper={(text) => void handleUserWhisper(text)}
-            onCameraSnap={(imageBase64, prompt) =>
-              dispatchAgent({
-                inputType: "camera_frame",
-                payload: prompt,
-                imageBase64,
-              })
-            }
+            onCameraSnap={(_imageBase64, prompt) => {
+              if (percept.status === "connected") {
+                void percept.sendWhisper(prompt);
+                setSession((prev) => ({
+                  ...prev,
+                  messages: [
+                    ...prev.messages,
+                    {
+                      id: `vision-${Date.now()}`,
+                      speaker: "user_sign",
+                      text: prompt,
+                      timestamp: new Date().toISOString(),
+                      tone: "neutral",
+                    },
+                  ],
+                }));
+                return;
+              }
+              setSession((prev) => ({
+                ...prev,
+                lastGuidance:
+                  "Click Start Vision above first so Unmute can see your camera live.",
+              }));
+            }}
           />
         </div>
 
         <div className="flex min-h-0 flex-col lg:col-span-3 lg:overflow-hidden">
           <CallPanel
+            activeTab={activeTab}
+            demoPhase={demoPhase}
+            callerName={session.userName}
             targetBusiness={targetBusiness}
             goal={goal}
             callActive={session.callActive}
             elapsedLabel={formatTimer(elapsedSeconds)}
             messages={session.messages}
-            calendar={session.calendar}
-            emails={session.emails}
-            toolTraces={session.toolTraces}
             lastGuidance={session.lastGuidance}
             suggestedSigns={session.suggestedSigns}
             busy={busy}
@@ -710,7 +911,8 @@ export default function HomePage() {
             onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
             onChangeTargetBusiness={setTargetBusiness}
             onChangeGoal={setGoal}
-            onOpenScheduleDrawer={() => setDrawerOpen(true)}
+            onStartLiveCall={() => void startLiveCall()}
+            onStartDemoCall={() => void startDemoCall()}
             onSendReceptionistLine={(text) => {
               if (percept.status === "connecting") return;
               if (percept.status === "connected") {
@@ -728,80 +930,27 @@ export default function HomePage() {
                     },
                   ],
                 }));
-                return;
               }
-              void dispatchAgent({
-                inputType: "receptionist_speech",
-                payload: text,
-              });
             }}
             perceptStatus={percept.status}
             perceptError={percept.error}
             perceptMicEnabled={percept.micEnabled}
             perceptCameraShared={percept.cameraShared}
             perceptAgentJoined={percept.agentJoined}
+            perceptRoomName={percept.roomName}
+            perceptCalleeJoined={percept.calleeJoined}
+            perceptSpeakerMuted={percept.speakerMuted}
             onTogglePerceptMic={() => void percept.toggleMic()}
+            onTogglePerceptSpeaker={percept.toggleSpeakerMute}
             onTogglePerceptCamera={() =>
               void percept.setCameraSharing(!percept.cameraShared)
             }
             liveCaption={liveCaption}
             liveCaptionSpeaker={liveCaptionSpeaker}
             agentSpeaking={agentSpeaking || busy}
-            actionStatus={actionStatus}
           />
         </div>
       </main>
-
-      {pendingConfirm && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-4 sm:items-center"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-sign-title"
-        >
-          <div className="w-full max-w-md border border-[var(--hairline)] bg-[var(--panel)] p-5 shadow-xl">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
-              Confirm before booking
-            </p>
-            <h2
-              id="confirm-sign-title"
-              className="mt-1 font-display text-xl font-semibold text-[var(--ink)]"
-            >
-              Send this to Unmute?
-            </h2>
-            <p className="mt-3 border-l-2 border-[var(--tally)] bg-[var(--canvas)] py-2 pl-3 text-sm leading-relaxed text-[var(--ink)]">
-              {pendingConfirm.meaning}
-            </p>
-            <p className="mt-2 text-xs text-[var(--ink-muted)]">
-              Thumbs up to send · thumbs down to cancel
-            </p>
-            <div className="mt-4 flex gap-2">
-              <button
-                type="button"
-                onClick={handleCancelPending}
-                className="flex-1 border border-[var(--hairline)] px-4 py-3 text-sm font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmPending()}
-                className="flex-1 bg-[var(--tally)] px-4 py-3 text-sm font-semibold text-[var(--booth)] transition hover:brightness-105"
-              >
-                Send & book
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <AgentTracePanel
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        toolTraces={session.toolTraces}
-        calendar={session.calendar}
-        emails={session.emails}
-      />
     </div>
   );
 }

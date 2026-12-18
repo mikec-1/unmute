@@ -11,20 +11,20 @@ export const GESTURE_META: Record<
   GestureKey,
   { emoji: string; shortLabel: string }
 > = {
-  Thumb_Up: { emoji: "👍", shortLabel: "Confirm" },
-  Thumb_Down: { emoji: "👎", shortLabel: "Decline" },
-  Open_Palm: { emoji: "✋", shortLabel: "5" },
+  Thumb_Up: { emoji: "👍", shortLabel: "Yes" },
+  Thumb_Down: { emoji: "👎", shortLabel: "No" },
+  Open_Palm: { emoji: "👋", shortLabel: "Wave" },
   Closed_Fist: { emoji: "✊", shortLabel: "Wait" },
-  Pointing_Up: { emoji: "☝️", shortLabel: "Opt 1" },
-  Victory: { emoji: "✌️", shortLabel: "ÖGK / Ask" },
-  ILoveYou: { emoji: "🤟", shortLabel: "Thanks" },
-  Fingers_1: { emoji: "1️⃣", shortLabel: "1 PM" },
-  Fingers_2: { emoji: "2️⃣", shortLabel: "2 PM" },
-  Fingers_3: { emoji: "3️⃣", shortLabel: "3 PM" },
-  Fingers_4: { emoji: "4️⃣", shortLabel: "4 PM" },
-  Fingers_5: { emoji: "5️⃣", shortLabel: "5 PM" },
-  Head_Nod: { emoji: "🙂‍↕️", shortLabel: "Nod yes" },
-  Head_Shake: { emoji: "🙂‍↔️", shortLabel: "Shake no" },
+  Pointing_Up: { emoji: "☝️", shortLabel: "1" },
+  Victory: { emoji: "✌️", shortLabel: "Thanks" },
+  ILoveYou: { emoji: "🤟", shortLabel: "Bye" },
+  Fingers_1: { emoji: "1️⃣", shortLabel: "1" },
+  Fingers_2: { emoji: "2️⃣", shortLabel: "2" },
+  Fingers_3: { emoji: "3️⃣", shortLabel: "3" },
+  Fingers_4: { emoji: "4️⃣", shortLabel: "4" },
+  Fingers_5: { emoji: "5️⃣", shortLabel: "5" },
+  Head_Nod: { emoji: "🙂‍↕️", shortLabel: "Nod Yes" },
+  Head_Shake: { emoji: "🙂‍↔️", shortLabel: "Shake No" },
 };
 
 /**
@@ -109,17 +109,64 @@ export function mapMediaPipeToGestureKey(
   return null;
 }
 
+function countReversals(values: number[], minStep: number): number {
+  let reversals = 0;
+  let prevVal = values[0];
+  let lastDir = 0;
+  for (let i = 1; i < values.length; i++) {
+    const delta = values[i] - prevVal;
+    if (Math.abs(delta) < minStep) continue;
+    const dir = delta > 0 ? 1 : -1;
+    if (lastDir !== 0 && dir !== lastDir) {
+      reversals += 1;
+    }
+    lastDir = dir;
+    prevVal = values[i];
+  }
+  return reversals;
+}
+
 export function detectHeadMotion(
-  noseHistory: Array<{ x: number; y: number; t: number }>
+  headHistory: Array<{ x: number; y: number; t: number }>,
+  faceHeight = 0.25
 ): "Head_Nod" | "Head_Shake" | null {
-  if (noseHistory.length < 8) return null;
-  const recent = noseHistory.slice(-12);
+  if (headHistory.length < 8) return null;
+  const latest = headHistory[headHistory.length - 1];
+  const recent = headHistory.filter((p) => p.t >= latest.t - 950);
+  if (recent.length < 8) return null;
+
   const xs = recent.map((p) => p.x);
   const ys = recent.map((p) => p.y);
-  const dx = Math.max(...xs) - Math.min(...xs);
-  const dy = Math.max(...ys) - Math.min(...ys);
+  const scale = Math.max(0.14, Math.min(0.45, faceHeight));
+  const normDx = (Math.max(...xs) - Math.min(...xs)) / scale;
+  const normDy = (Math.max(...ys) - Math.min(...ys)) / scale;
 
-  if (dy > 0.045 && dy > dx * 1.6) return "Head_Nod";
-  if (dx > 0.055 && dx > dy * 1.6) return "Head_Shake";
+  const minStep = 0.02 * scale;
+  const reversalsX = countReversals(xs, minStep);
+  const reversalsY = countReversals(ys, minStep);
+
+  if (normDy >= 0.14 && normDy > normDx * 1.4 && reversalsY >= 1) {
+    return "Head_Nod";
+  }
+  if (normDx >= 0.17 && normDx > normDy * 1.4 && reversalsX >= 1) {
+    return "Head_Shake";
+  }
   return null;
+}
+
+export function detectWaveMotion(
+  wristHistory: Array<{ x: number; y: number; t: number }>,
+  handSpan = 0.2
+): boolean {
+  if (wristHistory.length < 6) return false;
+  const latest = wristHistory[wristHistory.length - 1];
+  const recent = wristHistory.filter((p) => p.t >= latest.t - 700);
+  if (recent.length < 6) return false;
+
+  const xs = recent.map((p) => p.x);
+  const scale = Math.max(0.12, Math.min(0.5, handSpan));
+  const normDx = (Math.max(...xs) - Math.min(...xs)) / scale;
+  const reversalsX = countReversals(xs, 0.014);
+
+  return normDx >= 0.34 && reversalsX >= 1;
 }

@@ -159,7 +159,7 @@ export async function runGrokAgent(req: AgentRequest): Promise<AgentResponse> {
   const apiKey = process.env.XAI_API_KEY?.trim();
   if (!apiKey) {
     const fallbackReply =
-      "Click Connect Percept-1 above for live voice & vision, or add an API key in .env.local for local fallback mode.";
+      "Start a Live Call or Demo a Call above to connect Unmute.";
     addMessage({
       speaker: "agent",
       text: fallbackReply,

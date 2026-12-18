@@ -25,10 +25,16 @@ export interface PerceptTranscript {
 }
 
 export interface PerceptEventPayload {
-  type: "tool_executed" | "status" | "error";
+  type:
+    | "tool_executed"
+    | "status"
+    | "error"
+    | "callee_joined"
+    | "callee_left";
   tool?: string;
   result?: Record<string, unknown>;
   message?: string;
+  identity?: string;
 }
 
 interface UseLiveKitPerceptOptions {
@@ -45,12 +51,16 @@ export function useLiveKitPercept({
   const [status, setStatus] = useState<PerceptStatus>("disconnected");
   const [error, setError] = useState<string | null>(null);
   const [micEnabled, setMicEnabled] = useState(true);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
   const [cameraShared, setCameraShared] = useState(false);
   const [agentJoined, setAgentJoined] = useState(false);
+  const [calleeJoined, setCalleeJoined] = useState(false);
   const [roomName, setRoomName] = useState<string | null>(null);
 
   const roomRef = useRef<Room | null>(null);
   const audioElementsRef = useRef<HTMLAudioElement[]>([]);
+  const speakerMutedRef = useRef(false);
+  const listenIdentityRef = useRef<string | null>(null);
   const seenTranscriptIdsRef = useRef<Set<string>>(new Set());
   const recentTranscriptsRef = useRef<Map<string, number>>(new Map());
 
@@ -82,6 +92,22 @@ export function useLiveKitPercept({
     audioElementsRef.current = [];
   }, []);
 
+  const syncRemoteParticipants = useCallback((room: Room) => {
+    const listenId = listenIdentityRef.current;
+    if (listenId) {
+      const participants = Array.from(room.remoteParticipants.values());
+      const hasCallee = participants.some((p) => p.identity === listenId);
+      const hasAgent = participants.some(
+        (p) => p.identity !== listenId && !p.identity.startsWith("unmute-user-")
+      );
+      setCalleeJoined(hasCallee);
+      setAgentJoined(hasAgent);
+    } else {
+      setAgentJoined(room.remoteParticipants.size > 0);
+      setCalleeJoined(false);
+    }
+  }, []);
+
   const disconnect = useCallback(async () => {
     const room = roomRef.current;
     roomRef.current = null;
@@ -89,11 +115,13 @@ export function useLiveKitPercept({
       await room.disconnect();
     }
     cleanupAudio();
+    listenIdentityRef.current = null;
     seenTranscriptIdsRef.current.clear();
     recentTranscriptsRef.current.clear();
     setStatus("disconnected");
     setCameraShared(false);
     setAgentJoined(false);
+    setCalleeJoined(false);
     setRoomName(null);
   }, [cleanupAudio]);
 
@@ -136,6 +164,9 @@ export function useLiveKitPercept({
       userName: string;
       userEmail: string;
       publishCamera?: boolean;
+      listenIdentity?: string;
+      callKind?: "live" | "demo";
+      startMicMuted?: boolean;
     }) => {
       setError(null);
       setStatus("connecting");
@@ -143,11 +174,20 @@ export function useLiveKitPercept({
       try {
         await disconnect();
         setStatus("connecting");
+        listenIdentityRef.current = params.listenIdentity?.trim() || null;
 
         const res = await fetch("/api/livekit/token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
+          body: JSON.stringify({
+            mode: params.mode,
+            targetBusiness: params.targetBusiness,
+            goal: params.goal,
+            userName: params.userName,
+            userEmail: params.userEmail,
+            listenIdentity: params.listenIdentity,
+            callKind: params.callKind,
+          }),
         });
         const data = (await res.json()) as {
           token?: string;
@@ -170,11 +210,20 @@ export function useLiveKitPercept({
           (
             track: RemoteTrack,
             _pub: RemoteTrackPublication,
-            _participant: RemoteParticipant
+            participant: RemoteParticipant
           ) => {
             if (track.kind === Track.Kind.Audio) {
+              if (
+                listenIdentityRef.current &&
+                participant.identity === listenIdentityRef.current
+              ) {
+                // Keep callee's raw audio off the silent user's laptop to avoid echo;
+                // their speech arrives via live captions.
+                return;
+              }
               const el = track.attach() as HTMLAudioElement;
               el.autoplay = true;
+              el.muted = speakerMutedRef.current;
               el.style.display = "none";
               document.body.appendChild(el);
               audioElementsRef.current.push(el);
@@ -198,6 +247,11 @@ export function useLiveKitPercept({
             try {
               const decoded = new TextDecoder().decode(payload);
               const parsed = JSON.parse(decoded) as PerceptEventPayload;
+              if (parsed.type === "callee_joined") {
+                setCalleeJoined(true);
+              } else if (parsed.type === "callee_left") {
+                setCalleeJoined(false);
+              }
               onAgentEventRef.current?.(parsed);
             } catch {
               // ignore malformed packets
@@ -252,24 +306,32 @@ export function useLiveKitPercept({
         );
 
         room.on(RoomEvent.ParticipantConnected, () => {
-          setAgentJoined(room.remoteParticipants.size > 0);
+          syncRemoteParticipants(room);
         });
 
         room.on(RoomEvent.ParticipantDisconnected, () => {
-          setAgentJoined(room.remoteParticipants.size > 0);
+          syncRemoteParticipants(room);
         });
 
         room.on(RoomEvent.Disconnected, () => {
           cleanupAudio();
+          listenIdentityRef.current = null;
           setStatus("disconnected");
           setCameraShared(false);
           setAgentJoined(false);
+          setCalleeJoined(false);
         });
 
         await room.connect(data.serverUrl, data.token);
-        setAgentJoined(room.remoteParticipants.size > 0);
-        await room.localParticipant.setMicrophoneEnabled(true);
-        setMicEnabled(true);
+        syncRemoteParticipants(room);
+
+        if (params.startMicMuted) {
+          await room.localParticipant.setMicrophoneEnabled(false);
+          setMicEnabled(false);
+        } else {
+          await room.localParticipant.setMicrophoneEnabled(true);
+          setMicEnabled(true);
+        }
 
         if (params.publishCamera) {
           await room.localParticipant.setCameraEnabled(true);
@@ -289,7 +351,7 @@ export function useLiveKitPercept({
         );
       }
     },
-    [cleanupAudio, disconnect, emitUniqueTranscript]
+    [cleanupAudio, disconnect, emitUniqueTranscript, syncRemoteParticipants]
   );
 
   const publishControl = useCallback(
@@ -344,6 +406,15 @@ export function useLiveKitPercept({
     setMicEnabled(next);
   }, [micEnabled, status]);
 
+  const toggleSpeakerMute = useCallback(() => {
+    const next = !speakerMutedRef.current;
+    speakerMutedRef.current = next;
+    setSpeakerMuted(next);
+    for (const el of audioElementsRef.current) {
+      el.muted = next;
+    }
+  }, []);
+
   const setCameraSharing = useCallback(
     async (enabled: boolean) => {
       const room = roomRef.current;
@@ -363,8 +434,10 @@ export function useLiveKitPercept({
     status,
     error,
     micEnabled,
+    speakerMuted,
     cameraShared,
     agentJoined,
+    calleeJoined,
     roomName,
     connect,
     disconnect,
@@ -373,6 +446,7 @@ export function useLiveKitPercept({
     sendReceptionistText,
     sendMode,
     toggleMic,
+    toggleSpeakerMute,
     setCameraSharing,
   };
 }

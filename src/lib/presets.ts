@@ -1,20 +1,20 @@
 import type { CalendarEvent, CustomSignMap, DemoPreset } from "./types";
 
 export const DEFAULT_CUSTOM_SIGNS: CustomSignMap = {
-  Thumb_Up: "Yes, confirm and book that slot",
-  Thumb_Down: "No, that does not work. Ask for another option",
-  Open_Palm: "Option 5 / 5 PM (or 5 people)",
-  Closed_Fist: "Stop. Wait, hold on, or ask them to repeat",
-  Pointing_Up: "Select option 1 / Ask for earliest available",
-  Victory: "Ask if they accept ÖGK / public insurance",
-  ILoveYou: "Thank them warmly and request email confirmation",
-  Fingers_1: "Option 1 / 1 PM (or 1 person)",
-  Fingers_2: "Option 2 / 2 PM (or 2 people)",
-  Fingers_3: "Option 3 / 3 PM (or 3 people)",
-  Fingers_4: "Option 4 / 4 PM (or 4 people)",
-  Fingers_5: "Option 5 / 5 PM (or 5 people)",
-  Head_Nod: "Yes, agreed",
-  Head_Shake: "No, not that one",
+  Thumb_Up: "Yes, that sounds good",
+  Thumb_Down: "No, that doesn't work for me",
+  Open_Palm: "Hi / Goodbye",
+  Closed_Fist: "Hold on a second, or could you repeat that?",
+  Pointing_Up: "Option 1",
+  Victory: "Thank you so much",
+  ILoveYou: "Thank you, goodbye!",
+  Fingers_1: "1",
+  Fingers_2: "2",
+  Fingers_3: "3",
+  Fingers_4: "4",
+  Fingers_5: "5",
+  Head_Nod: "Yes",
+  Head_Shake: "No",
 };
 
 export function getTodayISO(): string {
@@ -65,13 +65,13 @@ export function createInitialCalendarEvents(): CalendarEvent[] {
 
 export const DEMO_PRESETS: DemoPreset[] = [
   {
-    id: "doctor-huber",
-    label: "Book Doctor (Dr. Huber)",
-    targetBusiness: "Ordination Dr. Huber",
-    goal: "Book a general checkup appointment today if possible, confirm ÖGK insurance acceptance, and send confirmation email.",
-    userContext: "Patient: Mike, prefers late afternoon today, insured with ÖGK.",
+    id: "live-relay",
+    label: "Live Call Relay",
+    targetBusiness: "Live Call",
+    goal: "",
+    userContext: "User: Mike, non-verbal / deaf, steering live via signs, head nods, and ASL phrases.",
     sampleReceptionistLine:
-      "Ordination Dr. Huber, good afternoon! Yes we accept ÖGK. Today we only have 2 PM or 5 PM free. Which works for you?",
+      "Hello! Thanks for calling — how can I help you today?",
   },
   {
     id: "figlmueller",

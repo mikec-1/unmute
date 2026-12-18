@@ -15,11 +15,10 @@ const globalForStore = globalThis as unknown as {
 };
 
 function createFreshState(): SessionState {
-  const defaultPreset = DEMO_PRESETS[0];
   return {
     activeMode: "call",
-    activeGoal: defaultPreset.goal,
-    targetBusiness: defaultPreset.targetBusiness,
+    activeGoal: "",
+    targetBusiness: "Live Call",
     userName: "Mike",
     userEmail: process.env.DEMO_USER_EMAIL || "mike@example.com",
     callActive: false,
@@ -29,8 +28,8 @@ function createFreshState(): SessionState {
     emails: [],
     pendingUserSigns: [],
     lastGuidance:
-      "Pick a scenario and click Start Call, or show a gesture in the camera to steer live.",
-    suggestedSigns: ["Thumb_Up", "Fingers_5", "Victory"],
+      "Start a Live Call or Demo a Call — your signs, head nods, and ASL phrases will speak for you.",
+    suggestedSigns: ["Thumb_Up", "Thumb_Down", "Closed_Fist"],
   };
 }
 

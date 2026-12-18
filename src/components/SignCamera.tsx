@@ -8,9 +8,8 @@ import {
   Camera,
   CameraOff,
   Check,
-  Eye,
+  Hand,
   Pause,
-  ShieldCheck,
   SlidersHorizontal,
   X,
 } from "lucide-react";
@@ -21,18 +20,27 @@ import {
   SETUP_INTRO_MS,
   SETUP_SUCCESS_COPY,
   SETUP_SUCCESS_MS,
+  computeAdaptedConfidence,
   evaluateSetupFrame,
   faceFromBoundingBox,
-  readCameraSetupDone,
+  handMetrics,
+  isHandInCalibratedBox,
+  readCalibrationProfile,
   sampleScene,
+  writeCalibrationProfile,
   writeCameraSetupDone,
+  type CameraCalibrationProfile,
   type CameraSetupStepId,
   type FaceMetrics,
+  type HandMetrics,
+  type LightMetrics,
   type SetupFrameEvaluation,
   type SetupTone,
 } from "@/lib/cameraSetup";
 import {
   GESTURE_META,
+  detectHeadMotion,
+  detectWaveMotion,
   mapMediaPipeToGestureKey,
 } from "@/lib/gestureUtils";
 import type {
@@ -61,17 +69,32 @@ interface SignCameraProps {
 
 const HOLD_DURATION_MS = 700;
 const COOLDOWN_MS = 2200;
-const CUSTOM_SIGNS_STORAGE_KEY = "unmute.customSigns.v1";
+const CUSTOM_SIGNS_STORAGE_KEY = "unmute.customSigns.v2";
+
+const EDITABLE_SIGN_KEYS: GestureKey[] = [
+  "Thumb_Up",
+  "Thumb_Down",
+  "Closed_Fist",
+  "Open_Palm",
+  "Victory",
+  "Fingers_1",
+  "Fingers_2",
+  "Fingers_3",
+  "Fingers_4",
+  "Fingers_5",
+  "Head_Nod",
+  "Head_Shake",
+];
 
 const INTENT_KEYS: Array<{
   key: GestureKey;
   label: string;
   Icon: typeof Check;
 }> = [
-  { key: "Thumb_Up", label: "Confirm", Icon: Check },
-  { key: "Thumb_Down", label: "Decline", Icon: X },
+  { key: "Thumb_Up", label: "Yes", Icon: Check },
+  { key: "Thumb_Down", label: "No", Icon: X },
   { key: "Closed_Fist", label: "Wait", Icon: Pause },
-  { key: "Victory", label: "Ask ÖGK", Icon: ShieldCheck },
+  { key: "Open_Palm", label: "Wave", Icon: Hand },
 ];
 
 const NUMBER_KEYS: Array<{
@@ -79,26 +102,26 @@ const NUMBER_KEYS: Array<{
   digit: string;
   sub: string;
 }> = [
-  { key: "Fingers_1", digit: "1", sub: "1 PM" },
-  { key: "Fingers_2", digit: "2", sub: "2 PM" },
-  { key: "Fingers_3", digit: "3", sub: "3 PM" },
-  { key: "Fingers_4", digit: "4", sub: "4 PM" },
-  { key: "Fingers_5", digit: "5", sub: "5 PM" },
+  { key: "Fingers_1", digit: "1", sub: "1" },
+  { key: "Fingers_2", digit: "2", sub: "2" },
+  { key: "Fingers_3", digit: "3", sub: "3" },
+  { key: "Fingers_4", digit: "4", sub: "4" },
+  { key: "Fingers_5", digit: "5", sub: "5" },
 ];
 
 const CLEAN_LABELS: Record<GestureKey, string> = {
-  Thumb_Up: "Confirm",
-  Thumb_Down: "Decline",
-  Open_Palm: "5 PM",
+  Thumb_Up: "Yes",
+  Thumb_Down: "No",
+  Open_Palm: "Wave",
   Closed_Fist: "Wait",
-  Pointing_Up: "Option 1",
-  Victory: "Ask ÖGK",
-  ILoveYou: "Thanks",
-  Fingers_1: "1 PM",
-  Fingers_2: "2 PM",
-  Fingers_3: "3 PM",
-  Fingers_4: "4 PM",
-  Fingers_5: "5 PM",
+  Pointing_Up: "1",
+  Victory: "Thanks",
+  ILoveYou: "Bye",
+  Fingers_1: "1",
+  Fingers_2: "2",
+  Fingers_3: "3",
+  Fingers_4: "4",
+  Fingers_5: "5",
   Head_Nod: "Nod Yes",
   Head_Shake: "Shake No",
 };
@@ -319,7 +342,7 @@ function SetupOverlay({
               )}
               {step?.id === "try_sign" && (
                 <span className="bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70">
-                  Confirm 👍
+                  Yes 👍
                 </span>
               )}
             </div>
@@ -483,8 +506,23 @@ export function SignCamera({
   const [showCustomEditor, setShowCustomEditor] = useState(false);
   const [whisperText, setWhisperText] = useState("");
   const [visionPrompt, setVisionPrompt] = useState(
-    "Read what I am holding, highlight deadlines or risks, and take action if needed."
+    "Describe what I am showing clearly and read any important details aloud."
   );
+  const [calibration, setCalibration] =
+    useState<CameraCalibrationProfile | null>(null);
+  const calibrationRef = useRef<CameraCalibrationProfile | null>(null);
+  calibrationRef.current = calibration;
+  const calDraftRef = useRef<{
+    faces: FaceMetrics[];
+    lights: LightMetrics[];
+    hands: HandMetrics[];
+  }>({ faces: [], lights: [], hands: [] });
+  const headHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
+  const wristHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>(
+    []
+  );
+  const frameCountRef = useRef(0);
+
   const [setupActive, setSetupActive] = useState(false);
   const [setupStepIndex, setSetupStepIndex] = useState(0);
   const [setupEval, setSetupEval] = useState<SetupFrameEvaluation | null>(null);
@@ -514,7 +552,7 @@ export function SignCamera({
     lastFiredAt: number;
   }>({ gesture: null, startedAt: 0, lastFiredAt: 0 });
 
-  // Restore saved custom sign phrases from localStorage once on mount
+  // Restore saved custom sign phrases and calibration profile once on mount
   const hydratedRef = useRef(false);
   useEffect(() => {
     if (hydratedRef.current) return;
@@ -524,6 +562,11 @@ export function SignCamera({
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<CustomSignMap>;
         onUpdateCustomSigns({ ...customSignsRef.current, ...parsed });
+      }
+      const cal = readCalibrationProfile();
+      if (cal) {
+        setCalibration(cal);
+        calibrationRef.current = cal;
       }
     } catch {
       // Ignore storage errors
@@ -564,6 +607,79 @@ export function SignCamera({
     const next = setupStepIndexRef.current + 1;
     if (next >= CAMERA_SETUP_STEPS.length) {
       writeCameraSetupDone(true);
+      const draft = calDraftRef.current;
+      const avg = (vals: number[], fallback: number) =>
+        vals.length > 0
+          ? vals.reduce((a, b) => a + b, 0) / vals.length
+          : fallback;
+      const faceCenterX = avg(
+        draft.faces.map((f) => f.centerX),
+        0.5
+      );
+      const faceCenterY = avg(
+        draft.faces.map((f) => f.centerY),
+        0.4
+      );
+      const faceHeight = avg(
+        draft.faces.map((f) => f.height),
+        0.25
+      );
+      const handSpan = avg(
+        draft.hands.map((h) => h.span),
+        0.22
+      );
+      const lightMean = avg(
+        draft.lights.map((l) => l.mean),
+        110
+      );
+      const lightCornerBias = avg(
+        draft.lights.map((l) => l.cornerBias),
+        0
+      );
+      const avgLight: LightMetrics | null =
+        draft.lights.length > 0
+          ? {
+              mean: lightMean,
+              cornerBias: lightCornerBias,
+              risky: lightCornerBias > 35 || lightMean < 45,
+            }
+          : null;
+      const minHandX =
+        draft.hands.length > 0
+          ? Math.min(...draft.hands.map((h) => h.minX))
+          : HAND_ZONE.x0;
+      const maxHandX =
+        draft.hands.length > 0
+          ? Math.max(...draft.hands.map((h) => h.maxX))
+          : HAND_ZONE.x1;
+      const minHandY =
+        draft.hands.length > 0
+          ? Math.min(...draft.hands.map((h) => h.minY))
+          : HAND_ZONE.y0;
+      const maxHandY =
+        draft.hands.length > 0
+          ? Math.max(...draft.hands.map((h) => h.maxY))
+          : HAND_ZONE.y1;
+      const profile: CameraCalibrationProfile = {
+        faceCenterX,
+        faceCenterY,
+        faceHeight,
+        handBox: {
+          x0: Math.max(0, minHandX - 0.2),
+          x1: Math.min(1, maxHandX + 0.2),
+          y0: Math.max(0, minHandY - 0.2),
+          y1: Math.min(1, maxHandY + 0.2),
+        },
+        handSpan,
+        lightMean,
+        lightCornerBias,
+        adaptedConfidence: computeAdaptedConfidence(avgLight),
+        calibratedAt: new Date().toISOString(),
+      };
+      writeCalibrationProfile(profile);
+      setCalibration(profile);
+      calibrationRef.current = profile;
+
       setSetupActive(false);
       setSetupStepIndex(0);
       setSetupEval(null);
@@ -627,6 +743,7 @@ export function SignCamera({
   }, []);
 
   const beginSetup = useCallback(() => {
+    calDraftRef.current = { faces: [], lights: [], hands: [] };
     setSetupStepIndex(0);
     setSetupEval(null);
     setSetupHoldProgress(0);
@@ -647,6 +764,8 @@ export function SignCamera({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    headHistoryRef.current = [];
+    wristHistoryRef.current = [];
     setCameraOn(false);
     setLiveGesture(null);
     setHoldProgress(0);
@@ -671,11 +790,7 @@ export function SignCamera({
         await videoRef.current.play();
       }
       setCameraOn(true);
-      const needsSetup = !readCameraSetupDone();
-      if (needsSetup) {
-        pendingNotifyRef.current = notify;
-        beginSetup();
-      } else if (notify) {
+      if (notify) {
         onCameraStartedRef.current?.();
       }
     } catch (err) {
@@ -686,7 +801,7 @@ export function SignCamera({
       );
       setCameraOn(false);
     }
-  }, [beginSetup]);
+  }, []);
 
   useEffect(() => {
     if (startCameraSignal > 0 && !cameraOnRef.current) {
@@ -707,7 +822,7 @@ export function SignCamera({
     let cancelled = false;
 
     async function initMediaPipe() {
-      if (!recognizerRef.current || (setupActive && !faceDetectorRef.current)) {
+      if (!recognizerRef.current || !faceDetectorRef.current) {
         setModelStatus("loading");
         try {
           const vision = await import("@mediapipe/tasks-vision");
@@ -732,23 +847,27 @@ export function SignCamera({
             }
             recognizerRef.current = recognizer;
           }
-          if (setupActive && !faceDetectorRef.current) {
-            const faceDetector = await withSilencedTfliteInfo(() =>
-              vision.FaceDetector.createFromOptions(fileset, {
-                baseOptions: {
-                  modelAssetPath:
-                    "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
-                  delegate: "GPU",
-                },
-                runningMode: "VIDEO",
-                minDetectionConfidence: 0.5,
-              })
-            );
-            if (cancelled) {
-              faceDetector.close();
-              return;
+          if (!faceDetectorRef.current) {
+            try {
+              const faceDetector = await withSilencedTfliteInfo(() =>
+                vision.FaceDetector.createFromOptions(fileset, {
+                  baseOptions: {
+                    modelAssetPath:
+                      "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+                    delegate: "GPU",
+                  },
+                  runningMode: "VIDEO",
+                  minDetectionConfidence: 0.5,
+                })
+              );
+              if (cancelled) {
+                faceDetector.close();
+                return;
+              }
+              faceDetectorRef.current = faceDetector;
+            } catch {
+              // Face detector is optional; hand signs still work cleanly if it fails
             }
-            faceDetectorRef.current = faceDetector;
           }
           setModelStatus("ready");
         } catch (err) {
@@ -785,9 +904,11 @@ export function SignCamera({
               res.handednesses?.[0]?.[0]?.categoryName === "Left"
                 ? "Left"
                 : "Right";
+            const activeCalibration = calibrationRef.current;
+            const confThreshold = activeCalibration?.adaptedConfidence ?? 0.45;
 
-            const detected = mapMediaPipeToGestureKey(
-              topGesture?.score && topGesture.score > 0.45
+            let detected = mapMediaPipeToGestureKey(
+              topGesture?.score && topGesture.score > confThreshold
                 ? topGesture.categoryName
                 : undefined,
               landmarks,
@@ -843,6 +964,24 @@ export function SignCamera({
                 setupHoldOkRef.current = 0;
                 setSetupHoldProgress(0);
               } else if (evaluation.ok) {
+                if (evaluation.face) {
+                  calDraftRef.current.faces = [
+                    ...calDraftRef.current.faces.slice(-59),
+                    evaluation.face,
+                  ];
+                }
+                if (evaluation.light) {
+                  calDraftRef.current.lights = [
+                    ...calDraftRef.current.lights.slice(-59),
+                    evaluation.light,
+                  ];
+                }
+                if (evaluation.hand) {
+                  calDraftRef.current.hands = [
+                    ...calDraftRef.current.hands.slice(-59),
+                    evaluation.hand,
+                  ];
+                }
                 setupHoldOkRef.current += 1;
                 const pct = Math.min(
                   100,
@@ -865,47 +1004,172 @@ export function SignCamera({
                   )
                 );
               }
-            }
+            } else {
+              // Live mode: enforce calibrated hand box + Wave vs 5 + Head Nod/Shake
+              const hs = holdStateRef.current;
+              let hm: HandMetrics | null = null;
+              let inZone = true;
+              if (landmarks && landmarks.length >= 21) {
+                hm = handMetrics(landmarks);
+                if (
+                  activeCalibration &&
+                  !isHandInCalibratedBox(hm, activeCalibration)
+                ) {
+                  inZone = false;
+                  detected = null;
+                }
+              }
 
-            const hs = holdStateRef.current;
-            if (detected && !setupActiveRef.current) {
-              setLiveGesture(detected);
-              if (now - hs.lastFiredAt < COOLDOWN_MS) {
-                setHoldProgress(0);
-              } else if (hs.gesture === detected) {
-                const elapsed = now - hs.startedAt;
-                const pct = Math.min(100, (elapsed / HOLD_DURATION_MS) * 100);
-                setHoldProgress(pct);
-
-                if (elapsed >= HOLD_DURATION_MS) {
-                  hs.lastFiredAt = now;
-                  hs.gesture = null;
-                  setHoldProgress(0);
-
-                  const meaning =
-                    customSignsRef.current[detected] ||
-                    GESTURE_META[detected].shortLabel;
-                  setRelayedToast({
-                    label: CLEAN_LABELS[detected],
-                    id: Date.now(),
-                  });
-                  onSignTriggerRef.current({
-                    gesture: detected,
-                    meaning,
-                    confidence: topGesture?.score ?? 0.9,
-                    source: "camera",
-                    timestamp: new Date().toISOString(),
-                  });
+              let wavedNow = false;
+              if (
+                inZone &&
+                landmarks &&
+                landmarks.length >= 21 &&
+                (topGesture?.categoryName === "Open_Palm" ||
+                  detected === "Fingers_5")
+              ) {
+                wristHistoryRef.current.push({
+                  x: landmarks[0].x,
+                  y: landmarks[0].y,
+                  t: now,
+                });
+                wristHistoryRef.current = wristHistoryRef.current.filter(
+                  (p) => now - p.t <= 750
+                );
+                if (
+                  detectWaveMotion(wristHistoryRef.current, hm?.span ?? 0.2)
+                ) {
+                  wavedNow = true;
+                  if (now - hs.lastFiredAt >= COOLDOWN_MS) {
+                    hs.lastFiredAt = now;
+                    hs.gesture = null;
+                    wristHistoryRef.current = [];
+                    setHoldProgress(0);
+                    setLiveGesture("Open_Palm");
+                    const meaning =
+                      customSignsRef.current.Open_Palm ||
+                      GESTURE_META.Open_Palm.shortLabel;
+                    setRelayedToast({
+                      label: CLEAN_LABELS.Open_Palm,
+                      id: Date.now(),
+                    });
+                    onSignTriggerRef.current({
+                      gesture: "Open_Palm",
+                      meaning,
+                      confidence: topGesture?.score ?? 0.9,
+                      source: "camera",
+                      timestamp: new Date().toISOString(),
+                    });
+                  }
                 }
               } else {
-                hs.gesture = detected;
-                hs.startedAt = now;
-                setHoldProgress(5);
+                wristHistoryRef.current = [];
               }
-            } else {
-              hs.gesture = null;
-              setLiveGesture(null);
-              setHoldProgress(0);
+
+              frameCountRef.current += 1;
+              const faceDetector = faceDetectorRef.current;
+              if (
+                !asl &&
+                faceDetector &&
+                frameCountRef.current % 2 === 0
+              ) {
+                try {
+                  const faceRes = withSilencedTfliteInfo(() =>
+                    faceDetector.detectForVideo(video, now)
+                  );
+                  const box = faceRes.detections[0]?.boundingBox;
+                  if (box) {
+                    const face = faceFromBoundingBox(
+                      box,
+                      video.videoWidth,
+                      video.videoHeight
+                    );
+                    if (face) {
+                      headHistoryRef.current.push({
+                        x: face.centerX,
+                        y: face.centerY,
+                        t: now,
+                      });
+                      headHistoryRef.current = headHistoryRef.current.filter(
+                        (p) => now - p.t <= 1000
+                      );
+                      const headMotion = detectHeadMotion(
+                        headHistoryRef.current,
+                        activeCalibration?.faceHeight ?? face.height
+                      );
+                      if (
+                        headMotion &&
+                        now - hs.lastFiredAt >= COOLDOWN_MS
+                      ) {
+                        hs.lastFiredAt = now;
+                        hs.gesture = null;
+                        headHistoryRef.current = [];
+                        setHoldProgress(0);
+                        setLiveGesture(headMotion);
+                        const meaning =
+                          customSignsRef.current[headMotion] ||
+                          GESTURE_META[headMotion].shortLabel;
+                        setRelayedToast({
+                          label: CLEAN_LABELS[headMotion],
+                          id: Date.now(),
+                        });
+                        onSignTriggerRef.current({
+                          gesture: headMotion,
+                          meaning,
+                          confidence: 0.92,
+                          source: "camera",
+                          timestamp: new Date().toISOString(),
+                        });
+                      }
+                    }
+                  }
+                } catch {
+                  // ignore occasional face detector frame glitch
+                }
+              }
+
+              if (wavedNow) {
+                hs.gesture = null;
+                setHoldProgress(0);
+              } else if (detected) {
+                setLiveGesture(detected);
+                if (now - hs.lastFiredAt < COOLDOWN_MS) {
+                  setHoldProgress(0);
+                } else if (hs.gesture === detected) {
+                  const elapsed = now - hs.startedAt;
+                  const pct = Math.min(100, (elapsed / HOLD_DURATION_MS) * 100);
+                  setHoldProgress(pct);
+
+                  if (elapsed >= HOLD_DURATION_MS) {
+                    hs.lastFiredAt = now;
+                    hs.gesture = null;
+                    setHoldProgress(0);
+
+                    const meaning =
+                      customSignsRef.current[detected] ||
+                      GESTURE_META[detected].shortLabel;
+                    setRelayedToast({
+                      label: CLEAN_LABELS[detected],
+                      id: Date.now(),
+                    });
+                    onSignTriggerRef.current({
+                      gesture: detected,
+                      meaning,
+                      confidence: topGesture?.score ?? 0.9,
+                      source: "camera",
+                      timestamp: new Date().toISOString(),
+                    });
+                  }
+                } else {
+                  hs.gesture = detected;
+                  hs.startedAt = now;
+                  setHoldProgress(5);
+                }
+              } else {
+                hs.gesture = null;
+                setLiveGesture(null);
+                setHoldProgress(0);
+              }
             }
           }
         }
@@ -1024,10 +1288,25 @@ export function SignCamera({
                 pendingNotifyRef.current = false;
                 beginSetup();
               }}
-              className="inline-flex items-center gap-1.5 border border-white/20 px-2 py-1 text-xs font-medium text-white/70 transition hover:text-white"
-              title="Re-run camera framing setup"
+              className={`inline-flex items-center gap-1 border px-2 py-1 text-xs font-medium transition ${
+                calibration
+                  ? "border-[var(--tally)]/60 text-white hover:bg-white/10"
+                  : "border-white/20 text-white/70 hover:text-white"
+              }`}
+              title={
+                calibration
+                  ? `Calibrated · Conf ${calibration.adaptedConfidence.toFixed(2)} · Click to recalibrate`
+                  : "Calibrate camera zone, lighting & head scale"
+              }
             >
-              Recalibrate
+              {calibration ? (
+                <>
+                  <Check className="h-3 w-3 text-[var(--tally)]" strokeWidth={2.2} />
+                  Calibrated
+                </>
+              ) : (
+                "Calibrate"
+              )}
             </button>
           )}
 
@@ -1120,13 +1399,15 @@ export function SignCamera({
             {!cameraOn
               ? "Off"
               : setupActive
-                ? "Setup"
+                ? "Calibrating"
                 : mode === "vision"
                   ? "Live"
                   : modelStatus === "loading"
                     ? "Starting…"
                     : modelStatus === "ready"
-                      ? "Ready"
+                      ? calibration
+                        ? `Calibrated · Conf ${calibration.adaptedConfidence.toFixed(2)} · Nod/Shake live`
+                        : "Ready · Nod/Shake live"
                       : "Live"}
           </span>
         </div>
@@ -1209,7 +1490,7 @@ export function SignCamera({
                 <p className="text-[11px] text-white/55">
                   Map each key to what Unmute should say
                 </p>
-                {(Object.keys(CLEAN_LABELS) as GestureKey[]).map((key) => (
+                {EDITABLE_SIGN_KEYS.map((key) => (
                   <div key={key} className="flex items-center gap-2">
                     <span className="w-20 shrink-0 truncate text-[11px] font-medium text-white/80">
                       {CLEAN_LABELS[key]}
@@ -1267,7 +1548,7 @@ export function SignCamera({
               onClick={handleVisionCapture}
               className="inline-flex shrink-0 items-center justify-center gap-1.5 bg-white px-3 py-1.5 text-xs font-semibold text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-45"
             >
-              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
               {busy ? "…" : "Analyze"}
             </button>
           </div>

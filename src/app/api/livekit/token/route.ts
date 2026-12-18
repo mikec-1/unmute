@@ -37,6 +37,8 @@ export async function POST(request: Request) {
       userName?: string;
       userEmail?: string;
       roomName?: string;
+      listenIdentity?: string;
+      callKind?: "live" | "demo";
     };
 
     const roomName =
@@ -46,15 +48,15 @@ export async function POST(request: Request) {
 
     const dispatchMetadata = JSON.stringify({
       mode: body.mode || "call",
-      targetBusiness: body.targetBusiness || "Ordination Dr. Huber",
-      goal:
-        body.goal ||
-        "Book a checkup appointment today without calendar conflicts.",
+      targetBusiness: body.targetBusiness?.trim() || "Live Call",
+      goal: body.goal?.trim() || "",
       userName: body.userName || "Mike",
       userEmail:
         body.userEmail ||
         process.env.DEMO_USER_EMAIL?.trim() ||
         "mike@example.com",
+      listenIdentity: body.listenIdentity?.trim() || "",
+      callKind: body.callKind === "live" ? "live" : "demo",
     });
 
     const token = new AccessToken(apiKey, apiSecret, {
