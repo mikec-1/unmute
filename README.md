@@ -1,41 +1,45 @@
 # Unmute — Autonomous Accessibility Call & Action Agent
 
-Built for **Grok Build Hackathon Vienna** (Open Track + Mazed Challenge).
+Built for **Grok Build Hackathon Vienna** (Open Track + Mazed Percept-1 Challenge).
 
-Unmute lets non-verbal, mute, or deaf users steer live phone/voice calls in real time using webcam gestures (`1–5`, `👍`, `👎`, `✋`, `✌️`, head nods) and custom sign macros—backed by an autonomous **Grok** agent that checks their calendar, flags time conflicts, negotiates, books appointments, and sends real confirmation emails. It also includes an extensible **Blind / Vision Assist** mode using Grok Vision on live camera snapshots.
+Unmute lets non-verbal, mute, or deaf users steer live voice/phone conversations in real time using webcam hand gestures (`1–5`, `👍`, `👎`, `✋`, `✌️`) and custom sign macros—backed by **Mazed Percept-1** (full-duplex audio + vision over LiveKit) and autonomous tool calling (`lookup_business`, `check_calendar`, `book_calendar_event`, `send_confirmation_email`). It also includes **Blind Vision (Beta)** where Percept-1 or Grok Vision reads live camera input and acts on deadlines or documents.
 
-## Quick Start
+## Quick Start (2 Terminals)
 
-1. **Install dependencies & set environment variables**
+1. **Configure `.env.local`**
    ```bash
    cp .env.example .env.local
-   # Paste your XAI_API_KEY (and optional RESEND_API_KEY / MAZED_* vars) into .env.local
-   pnpm install
    ```
+   Fill in:
+   - `MAZED_API_KEY` (from the hackathon announcement)
+   - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (from your free project at [cloud.livekit.io](https://cloud.livekit.io))
+   - Optional: `RESEND_API_KEY` + `DEMO_USER_EMAIL` for real email delivery, and `XAI_API_KEY` (or Gemini OpenAI-compatible key) for the local non-LiveKit fallback.
 
-2. **Run the dev server**
+2. **Terminal 1 — Next.js Frontend & Tool Bridge**
    ```bash
+   pnpm install
    pnpm dev
    ```
    Open [http://localhost:3000](http://localhost:3000).
 
-3. **Expose local webhooks/tools to Mazed**
+3. **Terminal 2 — Mazed Percept-1 LiveKit Python Worker**
    ```bash
-   ngrok http 3000
+   cd agent
+   uv sync --python 3.12
+   uv run --python 3.12 agent.py dev
    ```
-   Point Mazed webhooks to `https://<your-ngrok-url>/api/mazed/webhook` and custom tool calls to `https://<your-ngrok-url>/api/mazed/tool`.
 
-## Push to GitHub for Your Team
+4. **Connect Live:** Click **Connect Percept-1** in the center Call Panel. Talk into the mic (judge acts as receptionist), flash webcam gestures or 1-click sign triggers to steer live, and watch real calendar bookings + emails appear on the right.
 
-```bash
-gh repo create unmute --private --source=. --remote=origin --push
-```
+## Submission Reminder (Before 18:00)
+
+Make sure you flip `mikec-1/unmute` to **Public** in GitHub Settings before submitting on `cursoraustria.com/submit` (never commit `.env.local`).
 
 ## Architecture Overview
 
-- **Webcam & Gesture Layer (`src/components/SignCamera.tsx`)**: Client-side `@mediapipe/tasks-vision` (`GestureRecognizer` + 1–5 finger counter + 700ms hold ring + custom sign macros + 1-click fallback buttons + Vision snapshot button).
-- **Voice & Call Bridge (`src/components/CallPanel.tsx`)**: Live browser SpeechRecognition + SpeechSynthesis loop out of the box, plus optional `NEXT_PUBLIC_MAZED_EMBED_URL` iframe and Mazed webhook/tool endpoints.
-- **Autonomous Grok Agent (`src/lib/grokAgent.ts`, `src/lib/tools.ts`)**: Multi-step OpenAI-SDK tool-calling loop against `https://api.x.ai/v1` (`lookup_business`, `check_calendar`, `book_calendar_event`, `send_confirmation_email`) + Grok Vision frame analysis.
-- **Live Agent Trace & Artifacts (`src/components/AgentTracePanel.tsx`)**: Streams tool calls, highlights calendar conflicts & booked slots (with `.ics` download), and displays email confirmations.
+- **Webcam & Gesture Layer (`src/components/SignCamera.tsx`)**: Client-side `@mediapipe/tasks-vision` (`GestureRecognizer` + 1–5 finger counter + 700ms hold ring + custom sign macros + 1-click fallback buttons).
+- **Percept-1 LiveKit Worker (`agent/agent.py`)**: Full-duplex `mazed.realtime.RealtimeModel` over LiveKit Cloud (`derek`/`sophie`), receiving live webcam signs on data topic `unmute.control`, updating context mid-call (`update_chat_ctx` + `generate_reply`), and executing real tools via `/api/mazed/tool`.
+- **Voice & Call Bridge (`src/components/CallPanel.tsx`, `src/lib/useLiveKitPercept.ts`)**: LiveKit WebRTC audio/video/transcripts (`lk.transcription`) + automatic fallback to browser SpeechRecognition/TTS + `/api/agent`.
+- **Live Agent Trace & Artifacts (`src/components/AgentTracePanel.tsx`)**: Real-time tool-call trace, live calendar conflict detection + `.ics` download, and email confirmation cards.
 
 See [TEAM_TASKS.md](./TEAM_TASKS.md) for the 4-person split and Git merge rhythm.

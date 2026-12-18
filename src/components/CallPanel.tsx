@@ -8,12 +8,16 @@ import {
   MicOff,
   Phone,
   PhoneOff,
+  Radio,
   Send,
+  Video,
+  VideoOff,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { DEMO_PRESETS } from "@/lib/presets";
 import { GESTURE_META } from "@/lib/gestureUtils";
+import type { PerceptStatus } from "@/lib/useLiveKitPercept";
 import type { CallMessage, GestureKey } from "@/lib/types";
 
 interface SpeechRecognitionAlternativeLike {
@@ -58,6 +62,15 @@ interface CallPanelProps {
   onEndCall: () => void;
   onSendReceptionistLine: (text: string) => void;
   onSendUserText: (text: string) => void;
+  perceptConfigured: boolean;
+  perceptStatus: PerceptStatus;
+  perceptError: string | null;
+  perceptMicEnabled: boolean;
+  perceptCameraShared: boolean;
+  onConnectPercept: () => void;
+  onDisconnectPercept: () => void;
+  onTogglePerceptMic: () => void;
+  onTogglePerceptCamera: () => void;
 }
 
 export function CallPanel({
@@ -77,6 +90,15 @@ export function CallPanel({
   onEndCall,
   onSendReceptionistLine,
   onSendUserText,
+  perceptConfigured,
+  perceptStatus,
+  perceptError,
+  perceptMicEnabled,
+  perceptCameraShared,
+  onConnectPercept,
+  onDisconnectPercept,
+  onTogglePerceptMic,
+  onTogglePerceptCamera,
 }: CallPanelProps) {
   const [micListening, setMicListening] = useState(false);
   const [interimText, setInterimText] = useState("");
@@ -242,7 +264,112 @@ export function CallPanel({
         />
       </div>
 
-      {/* Mazed Voice Widget Slot or Status Pill */}
+      {/* Mazed Percept-1 LiveKit Bridge or Local Browser Speech Fallback */}
+      <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs">
+            <Radio
+              className={`h-4 w-4 ${
+                perceptStatus === "connected"
+                  ? "animate-pulse text-emerald-400"
+                  : perceptStatus === "connecting"
+                    ? "animate-spin text-amber-300"
+                    : "text-violet-400"
+              }`}
+            />
+            <div>
+              <p className="font-semibold text-zinc-100">
+                Mazed Percept-1{" "}
+                <span className="text-[11px] font-normal text-zinc-400">
+                  (
+                  {perceptStatus === "connected"
+                    ? "Live Full-Duplex Audio + Vision"
+                    : perceptStatus === "connecting"
+                      ? "Connecting to LiveKit Room..."
+                      : perceptConfigured
+                        ? "Ready to Connect"
+                        : "Add LIVEKIT_* vars in .env.local"}
+                  )
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {perceptStatus === "connected" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onTogglePerceptMic}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                    perceptMicEnabled
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-zinc-800 text-zinc-400"
+                  }`}
+                >
+                  {perceptMicEnabled ? (
+                    <>
+                      <Mic className="h-3.5 w-3.5" /> Mic Live
+                    </>
+                  ) : (
+                    <>
+                      <MicOff className="h-3.5 w-3.5" /> Mic Off
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onTogglePerceptCamera}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                    perceptCameraShared
+                      ? "bg-amber-400/20 text-amber-200"
+                      : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                  }`}
+                >
+                  {perceptCameraShared ? (
+                    <>
+                      <Video className="h-3.5 w-3.5" /> Vision Cam Shared
+                    </>
+                  ) : (
+                    <>
+                      <VideoOff className="h-3.5 w-3.5" /> Share Vision Cam
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onDisconnectPercept}
+                  className="rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/30"
+                >
+                  Disconnect
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={perceptStatus === "connecting"}
+                onClick={onConnectPercept}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-400 disabled:opacity-50"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                {perceptStatus === "connecting"
+                  ? "Connecting..."
+                  : "Connect Percept-1"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {perceptError && (
+          <p className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
+            {perceptError}
+          </p>
+        )}
+      </div>
+
+      {/* Mazed Legacy Embed OR Local Browser Speech Fallback */}
       {mazedEmbedUrl ? (
         <div className="overflow-hidden rounded-xl border border-violet-500/40 bg-zinc-950">
           <div className="flex items-center justify-between bg-violet-500/10 px-3 py-1 text-[11px] font-semibold text-violet-300">
@@ -256,14 +383,13 @@ export function CallPanel({
             title="Mazed Voice Agent"
           />
         </div>
-      ) : (
+      ) : perceptStatus !== "connected" ? (
         <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-[11px] text-zinc-400">
           <span>
-            Voice Bridge:{" "}
+            Fallback Bridge:{" "}
             <strong className="text-zinc-200">
               Browser Mic + TTS Active
-            </strong>{" "}
-            (Mazed webhook ready at <code>/api/mazed/webhook</code>)
+            </strong>
           </span>
           <button
             type="button"
@@ -285,7 +411,7 @@ export function CallPanel({
             )}
           </button>
         </div>
-      )}
+      ) : null}
 
       {micError && (
         <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">

@@ -13,3 +13,10 @@ out/
 .DS_Store
 *.tsbuildinfo
 next-env.d.ts
+
+# Python agent environment
+agent/.venv/
+agent/__pycache__/
+agent/.env*
+*.pyc
+

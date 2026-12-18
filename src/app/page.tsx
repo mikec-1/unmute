@@ -5,6 +5,7 @@ import { Eye, PhoneCall, RotateCcw, Sparkles } from "lucide-react";
 import { AgentTracePanel } from "@/components/AgentTracePanel";
 import { CallPanel } from "@/components/CallPanel";
 import { SignCamera } from "@/components/SignCamera";
+import { useLiveKitPercept } from "@/lib/useLiveKitPercept";
 import {
   createInitialCalendarEvents,
   DEFAULT_CUSTOM_SIGNS,
@@ -51,9 +52,54 @@ export default function HomePage() {
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
+  const refreshState = useCallback(async () => {
+    try {
+      const r = await fetch("/api/state");
+      const data = (await r.json()) as { state?: SessionState };
+      if (data.state) {
+        setSession((prev) => ({
+          ...data.state!,
+          messages:
+            data.state!.messages.length >= prev.messages.length
+              ? data.state!.messages
+              : prev.messages,
+        }));
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, []);
+
+  const percept = useLiveKitPercept({
+    onTranscript: (entry) => {
+      if (!entry.isFinal) return;
+      setSession((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages,
+          {
+            id: `lk-${entry.id}-${Date.now()}`,
+            speaker: entry.speaker,
+            text: entry.text,
+            timestamp: new Date().toISOString(),
+            tone: "neutral",
+          },
+        ],
+      }));
+    },
+    onAgentEvent: () => {
+      void refreshState();
+    },
+  });
+
   const speakText = useCallback(
     (text: string) => {
-      if (!autoSpeak || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      if (
+        percept.status === "connected" ||
+        !autoSpeak ||
+        typeof window === "undefined" ||
+        !("speechSynthesis" in window)
+      ) {
         return;
       }
       window.speechSynthesis.cancel();
@@ -61,7 +107,7 @@ export default function HomePage() {
       utter.rate = 1.03;
       window.speechSynthesis.speak(utter);
     },
-    [autoSpeak]
+    [autoSpeak, percept.status]
   );
 
   // Initial sync from server session store
@@ -81,19 +127,14 @@ export default function HomePage() {
       });
   }, []);
 
-  // Poll session state during active calls so Mazed webhooks update the UI automatically
+  // Poll session state during active calls or live Percept-1 sessions
   useEffect(() => {
-    if (!session.callActive) return;
+    if (!session.callActive && percept.status !== "connected") return;
     const timer = setInterval(() => {
-      fetch("/api/state")
-        .then((r) => r.json())
-        .then((data: { state?: SessionState }) => {
-          if (data.state) setSession(data.state);
-        })
-        .catch(() => {});
+      void refreshState();
     }, 2500);
     return () => clearInterval(timer);
-  }, [session.callActive]);
+  }, [session.callActive, percept.status, refreshState]);
 
   const dispatchAgent = useCallback(
     async (params: {
@@ -153,6 +194,9 @@ export default function HomePage() {
 
   const handleResetDemo = async () => {
     setErrorBanner(null);
+    if (percept.status === "connected") {
+      await percept.disconnect();
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -168,6 +212,66 @@ export default function HomePage() {
     });
     const data = (await res.json()) as { state?: SessionState };
     if (data.state) setSession(data.state);
+  };
+
+  const handleModeChange = async (nextMode: AppMode) => {
+    setMode(nextMode);
+    if (percept.status === "connected") {
+      await percept.sendMode(nextMode);
+      if (nextMode === "vision" && !percept.cameraShared) {
+        await percept.setCameraSharing(true);
+      }
+    }
+  };
+
+  const handleSignTrigger = async (ev: SignEvent) => {
+    if (percept.status === "connected") {
+      await percept.sendSign(ev.gesture, ev.meaning);
+      setSession((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages,
+          {
+            id: `sign-${Date.now()}`,
+            speaker: "user_sign",
+            text: `[${ev.gesture}] ${ev.meaning}`,
+            timestamp: new Date().toISOString(),
+            tone: "neutral",
+            gesture: ev.gesture,
+          },
+        ],
+      }));
+      return;
+    }
+    await dispatchAgent({
+      inputType: "sign",
+      payload: ev.meaning,
+      gesture: ev.gesture,
+    });
+  };
+
+  const handleUserWhisper = async (text: string) => {
+    if (percept.status === "connected") {
+      await percept.sendWhisper(text);
+      setSession((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages,
+          {
+            id: `whisper-${Date.now()}`,
+            speaker: "user_sign",
+            text: `Typed whisper: "${text}"`,
+            timestamp: new Date().toISOString(),
+            tone: "neutral",
+          },
+        ],
+      }));
+      return;
+    }
+    await dispatchAgent({
+      inputType: "text",
+      payload: text,
+    });
   };
 
   const handleEndCall = async () => {
@@ -198,7 +302,7 @@ export default function HomePage() {
                   Unmute
                 </h1>
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                  <Sparkles className="h-2.5 w-2.5" /> Grok + Mazed Agent
+                  <Sparkles className="h-2.5 w-2.5" /> Mazed Percept-1 + Grok
                 </span>
               </div>
               <p className="text-xs text-zinc-400">
@@ -213,7 +317,7 @@ export default function HomePage() {
             <div className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
               <button
                 type="button"
-                onClick={() => setMode("call")}
+                onClick={() => void handleModeChange("call")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   mode === "call"
                     ? "bg-emerald-500 text-zinc-950"
@@ -224,7 +328,7 @@ export default function HomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setMode("vision")}
+                onClick={() => void handleModeChange("vision")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   mode === "vision"
                     ? "bg-amber-400 text-zinc-950"
@@ -263,13 +367,7 @@ export default function HomePage() {
             onUpdateCustomSigns={setCustomSigns}
             suggestedSigns={session.suggestedSigns}
             busy={busy}
-            onSignTrigger={(ev: SignEvent) =>
-              dispatchAgent({
-                inputType: "sign",
-                payload: ev.meaning,
-                gesture: ev.gesture,
-              })
-            }
+            onSignTrigger={(ev: SignEvent) => void handleSignTrigger(ev)}
             onCameraSnap={(imageBase64, prompt) =>
               dispatchAgent({
                 inputType: "camera_frame",
@@ -307,11 +405,26 @@ export default function HomePage() {
                 payload: text,
               })
             }
-            onSendUserText={(text) =>
-              dispatchAgent({
-                inputType: "text",
-                payload: text,
+            onSendUserText={(text) => void handleUserWhisper(text)}
+            perceptConfigured={percept.configured}
+            perceptStatus={percept.status}
+            perceptError={percept.error}
+            perceptMicEnabled={percept.micEnabled}
+            perceptCameraShared={percept.cameraShared}
+            onConnectPercept={() =>
+              void percept.connect({
+                mode,
+                targetBusiness,
+                goal,
+                userName: session.userName,
+                userEmail: session.userEmail,
+                publishCamera: mode === "vision",
               })
+            }
+            onDisconnectPercept={() => void percept.disconnect()}
+            onTogglePerceptMic={() => void percept.toggleMic()}
+            onTogglePerceptCamera={() =>
+              void percept.setCameraSharing(!percept.cameraShared)
             }
           />
         </div>

@@ -1,0 +1,337 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  RemoteParticipant,
+  RemoteTrack,
+  RemoteTrackPublication,
+  Room,
+  RoomEvent,
+  Track,
+  type TranscriptionSegment,
+  type Participant,
+} from "livekit-client";
+import type { AppMode, GestureKey } from "@/lib/types";
+
+export type PerceptStatus =
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "error";
+
+export interface PerceptTranscript {
+  id: string;
+  speaker: "receptionist" | "agent";
+  text: string;
+  isFinal: boolean;
+}
+
+export interface PerceptEventPayload {
+  type: "tool_executed" | "status" | "error";
+  tool?: string;
+  result?: Record<string, unknown>;
+  message?: string;
+}
+
+interface UseLiveKitPerceptOptions {
+  onTranscript?: (entry: PerceptTranscript) => void;
+  onAgentEvent?: (event: PerceptEventPayload) => void;
+}
+
+export function useLiveKitPercept({
+  onTranscript,
+  onAgentEvent,
+}: UseLiveKitPerceptOptions) {
+  const [configured, setConfigured] = useState(false);
+  const [mazedConfigured, setMazedConfigured] = useState(false);
+  const [status, setStatus] = useState<PerceptStatus>("disconnected");
+  const [error, setError] = useState<string | null>(null);
+  const [micEnabled, setMicEnabled] = useState(true);
+  const [cameraShared, setCameraShared] = useState(false);
+  const [roomName, setRoomName] = useState<string | null>(null);
+
+  const roomRef = useRef<Room | null>(null);
+  const audioElementsRef = useRef<HTMLAudioElement[]>([]);
+  const seenTranscriptIdsRef = useRef<Set<string>>(new Set());
+
+  const onTranscriptRef = useRef(onTranscript);
+  onTranscriptRef.current = onTranscript;
+  const onAgentEventRef = useRef(onAgentEvent);
+  onAgentEventRef.current = onAgentEvent;
+
+  useEffect(() => {
+    fetch("/api/livekit/token")
+      .then((r) => r.json())
+      .then(
+        (data: {
+          configured?: boolean;
+          mazedConfigured?: boolean;
+        }) => {
+          setConfigured(Boolean(data.configured));
+          setMazedConfigured(Boolean(data.mazedConfigured));
+        }
+      )
+      .catch(() => {});
+  }, []);
+
+  const cleanupAudio = useCallback(() => {
+    for (const el of audioElementsRef.current) {
+      el.srcObject = null;
+      el.remove();
+    }
+    audioElementsRef.current = [];
+  }, []);
+
+  const disconnect = useCallback(async () => {
+    const room = roomRef.current;
+    roomRef.current = null;
+    if (room) {
+      await room.disconnect();
+    }
+    cleanupAudio();
+    seenTranscriptIdsRef.current.clear();
+    setStatus("disconnected");
+    setCameraShared(false);
+    setRoomName(null);
+  }, [cleanupAudio]);
+
+  useEffect(() => {
+    return () => {
+      void disconnect();
+    };
+  }, [disconnect]);
+
+  const emitUniqueTranscript = useCallback(
+    (id: string, speaker: "receptionist" | "agent", text: string, isFinal: boolean) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      if (isFinal) {
+        if (seenTranscriptIdsRef.current.has(id)) return;
+        seenTranscriptIdsRef.current.add(id);
+        if (seenTranscriptIdsRef.current.size > 300) {
+          seenTranscriptIdsRef.current.clear();
+        }
+      }
+      onTranscriptRef.current?.({ id, speaker, text: trimmed, isFinal });
+    },
+    []
+  );
+
+  const connect = useCallback(
+    async (params: {
+      mode: AppMode;
+      targetBusiness: string;
+      goal: string;
+      userName: string;
+      userEmail: string;
+      publishCamera?: boolean;
+    }) => {
+      setError(null);
+      setStatus("connecting");
+
+      try {
+        await disconnect();
+        setStatus("connecting");
+
+        const res = await fetch("/api/livekit/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        const data = (await res.json()) as {
+          token?: string;
+          serverUrl?: string;
+          roomName?: string;
+          error?: string;
+        };
+
+        if (!res.ok || !data.token || !data.serverUrl) {
+          throw new Error(data.error || "Failed to fetch LiveKit join token");
+        }
+
+        const room = new Room({
+          adaptiveStream: true,
+          dynacast: true,
+        });
+
+        room.on(
+          RoomEvent.TrackSubscribed,
+          (
+            track: RemoteTrack,
+            _pub: RemoteTrackPublication,
+            _participant: RemoteParticipant
+          ) => {
+            if (track.kind === Track.Kind.Audio) {
+              const el = track.attach() as HTMLAudioElement;
+              el.autoplay = true;
+              el.style.display = "none";
+              document.body.appendChild(el);
+              audioElementsRef.current.push(el);
+            }
+          }
+        );
+
+        room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
+          track.detach().forEach((el) => el.remove());
+        });
+
+        room.on(
+          RoomEvent.DataReceived,
+          (
+            payload: Uint8Array,
+            _participant?: RemoteParticipant,
+            _kind?: unknown,
+            topic?: string
+          ) => {
+            if (topic !== "unmute.events") return;
+            try {
+              const decoded = new TextDecoder().decode(payload);
+              const parsed = JSON.parse(decoded) as PerceptEventPayload;
+              onAgentEventRef.current?.(parsed);
+            } catch {
+              // ignore malformed packets
+            }
+          }
+        );
+
+        room.on(
+          RoomEvent.TranscriptionReceived,
+          (segments: TranscriptionSegment[], participant?: Participant) => {
+            const isAgent =
+              Boolean(participant?.identity?.includes("agent")) ||
+              Boolean(participant?.identity?.toLowerCase().includes("percept"));
+            for (const seg of segments) {
+              emitUniqueTranscript(
+                seg.id || `${Date.now()}`,
+                isAgent ? "agent" : "receptionist",
+                seg.text,
+                seg.final
+              );
+            }
+          }
+        );
+
+        try {
+          room.registerTextStreamHandler(
+            "lk.transcription",
+            async (reader, participantInfo) => {
+              const text = await reader.readAll();
+              const isAgent =
+                participantInfo.identity.includes("agent") ||
+                participantInfo.identity.toLowerCase().includes("percept");
+              emitUniqueTranscript(
+                reader.info.id || `${Date.now()}`,
+                isAgent ? "agent" : "receptionist",
+                text,
+                true
+              );
+            }
+          );
+        } catch {
+          // Text stream handler already registered or unavailable
+        }
+
+        room.on(RoomEvent.Disconnected, () => {
+          cleanupAudio();
+          setStatus("disconnected");
+          setCameraShared(false);
+        });
+
+        await room.connect(data.serverUrl, data.token);
+        await room.localParticipant.setMicrophoneEnabled(true);
+        setMicEnabled(true);
+
+        if (params.publishCamera) {
+          await room.localParticipant.setCameraEnabled(true);
+          setCameraShared(true);
+        } else {
+          setCameraShared(false);
+        }
+
+        roomRef.current = room;
+        setRoomName(data.roomName || null);
+        setStatus("connected");
+      } catch (err) {
+        await disconnect();
+        setStatus("error");
+        setError(
+          err instanceof Error ? err.message : "Could not connect to LiveKit"
+        );
+      }
+    },
+    [cleanupAudio, disconnect, emitUniqueTranscript]
+  );
+
+  const publishControl = useCallback(
+    async (payload: Record<string, unknown>) => {
+      const room = roomRef.current;
+      if (!room || status !== "connected") return false;
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      await room.localParticipant.publishData(bytes, {
+        reliable: true,
+        topic: "unmute.control",
+      });
+      return true;
+    },
+    [status]
+  );
+
+  const sendSign = useCallback(
+    async (gesture: GestureKey, meaning: string) => {
+      return publishControl({ type: "sign", gesture, meaning });
+    },
+    [publishControl]
+  );
+
+  const sendWhisper = useCallback(
+    async (text: string) => {
+      return publishControl({ type: "whisper", text });
+    },
+    [publishControl]
+  );
+
+  const sendMode = useCallback(
+    async (mode: AppMode) => {
+      return publishControl({ type: "mode", mode });
+    },
+    [publishControl]
+  );
+
+  const toggleMic = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room || status !== "connected") return;
+    const next = !micEnabled;
+    await room.localParticipant.setMicrophoneEnabled(next);
+    setMicEnabled(next);
+  }, [micEnabled, status]);
+
+  const setCameraSharing = useCallback(
+    async (enabled: boolean) => {
+      const room = roomRef.current;
+      if (!room || status !== "connected") {
+        setCameraShared(false);
+        return;
+      }
+      await room.localParticipant.setCameraEnabled(enabled);
+      setCameraShared(enabled);
+    },
+    [status]
+  );
+
+  return {
+    configured,
+    mazedConfigured,
+    status,
+    error,
+    micEnabled,
+    cameraShared,
+    roomName,
+    connect,
+    disconnect,
+    sendSign,
+    sendWhisper,
+    sendMode,
+    toggleMic,
+    setCameraSharing,
+  };
+}
