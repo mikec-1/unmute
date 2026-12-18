@@ -12,7 +12,7 @@ const messages = {
   ready: "Sign a taught phrase, then lower your hands.",
   signing: "Watching your sign…",
   choose: "Choose the phrase you meant.",
-  retry: "Unsure. Lower your hands and sign it again.",
+  retry: "Unsure. Sign it again, or press the phrase if it is right.",
   framing: "Move back until both shoulders are in view.",
   error: "Tracking unavailable. Type below or switch to Shortcuts.",
 };
@@ -119,9 +119,11 @@ export function AslComposer({video, active, connected, busy, send}: {
         setNotice(`Teach a phrase first: press a phrase below and record ${MIN_TAKES} takes.`);
         return;
       }
-      setStatus(found.sure ? "choose" : "retry");
-      setWords(found.sure ? [found.name] : []);
-      setNotice(`Closest: “${found.name}”, ${matchPercent(found.distance)}% match`
+      // A sure match goes straight into the draft, so signs build a sentence hands-free. Nothing is sent.
+      if (found.sure) setDraft(prev => (prev.trimEnd() + " " + found.name).trim().slice(0, 300));
+      setStatus(found.sure ? "ready" : "retry");
+      setWords(found.sure ? [] : [found.name]);
+      setNotice(`${found.sure ? "Added" : "Unsure, closest"}: “${found.name}”, ${matchPercent(found.distance)}% match`
         + ` (distance ${found.distance.toFixed(2)}, next ${Number.isFinite(found.runnerUp) ? found.runnerUp.toFixed(2) : "none"}).`);
     }, signal, () => pointsRef.current).catch(() => { if (!signal.aborted) setStatus("error"); });
     return () => controller.abort();
