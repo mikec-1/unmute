@@ -69,7 +69,22 @@ interface SignCameraProps {
 
 const HOLD_DURATION_MS = 700;
 const COOLDOWN_MS = 2200;
-const CUSTOM_SIGNS_STORAGE_KEY = "unmute.customSigns.v1";
+const CUSTOM_SIGNS_STORAGE_KEY = "unmute.customSigns.v2";
+
+const EDITABLE_SIGN_KEYS: GestureKey[] = [
+  "Thumb_Up",
+  "Thumb_Down",
+  "Closed_Fist",
+  "Open_Palm",
+  "Victory",
+  "Fingers_1",
+  "Fingers_2",
+  "Fingers_3",
+  "Fingers_4",
+  "Fingers_5",
+  "Head_Nod",
+  "Head_Shake",
+];
 
 const INTENT_KEYS: Array<{
   key: GestureKey;
@@ -1475,7 +1490,7 @@ export function SignCamera({
                 <p className="text-[11px] text-white/55">
                   Map each key to what Unmute should say
                 </p>
-                {(Object.keys(CLEAN_LABELS) as GestureKey[]).map((key) => (
+                {EDITABLE_SIGN_KEYS.map((key) => (
                   <div key={key} className="flex items-center gap-2">
                     <span className="w-20 shrink-0 truncate text-[11px] font-medium text-white/80">
                       {CLEAN_LABELS[key]}

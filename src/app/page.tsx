@@ -27,8 +27,6 @@ import {
 } from "@/lib/presets";
 import { useLiveKitPercept } from "@/lib/useLiveKitPercept";
 import type {
-  AgentInputType,
-  AgentResponse,
   AppMode,
   CustomSignMap,
   GestureKey,
@@ -233,28 +231,6 @@ export default function HomePage() {
     return () => clearInterval(timer);
   }, [isCallLive, demoPhase, percept.status, markAgentSpeaking]);
 
-  const speakText = useCallback(
-    (text: string, opts?: { force?: boolean }) => {
-      if (
-        (!opts?.force && percept.status === "connected") ||
-        !autoSpeak ||
-        typeof window === "undefined" ||
-        !("speechSynthesis" in window) ||
-        !text.trim()
-      ) {
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 1.03;
-      utter.onstart = () => markAgentSpeaking(true, 12000);
-      utter.onend = () => markAgentSpeaking(false);
-      window.speechSynthesis.speak(utter);
-      markAgentSpeaking(true, Math.min(12000, Math.max(2500, text.length * 55)));
-    },
-    [autoSpeak, percept.status, markAgentSpeaking]
-  );
-
   // Initial sync from server session store
   useEffect(() => {
     fetch("/api/state")
@@ -287,65 +263,6 @@ export default function HomePage() {
     }, 2500);
     return () => clearInterval(timer);
   }, [percept.status, refreshState]);
-
-  const dispatchAgent = useCallback(
-    async (params: {
-      inputType: AgentInputType;
-      payload: string;
-      gesture?: GestureKey;
-      imageBase64?: string;
-    }) => {
-      setBusy(true);
-      setErrorBanner(null);
-      const forceSpeak =
-        params.inputType === "camera_frame" || mode === "vision";
-      if (forceSpeak) {
-        markAgentSpeaking(true, 15000);
-      }
-      try {
-        const res = await fetch("/api/agent", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode,
-            inputType: params.inputType,
-            payload: params.payload,
-            gesture: params.gesture,
-            goal,
-            targetBusiness,
-            customSigns,
-            imageBase64: params.imageBase64,
-          }),
-        });
-        const data = (await res.json()) as {
-          response?: AgentResponse;
-          state?: SessionState;
-          error?: string;
-        };
-        if (!res.ok || data.error) {
-          throw new Error(data.error || "Agent request failed");
-        }
-        if (data.state) {
-          setSession(data.state);
-        }
-        const spoken =
-          data.response?.spokenReply || data.response?.guidanceForUser;
-        if (spoken) {
-          setLiveCaption(spoken);
-          setLiveCaptionSpeaker("agent");
-          speakText(spoken, { force: forceSpeak });
-        }
-      } catch (err) {
-        setErrorBanner(
-          err instanceof Error ? err.message : "Failed to reach Agent API"
-        );
-        if (forceSpeak) markAgentSpeaking(false);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [mode, goal, targetBusiness, customSigns, speakText, markAgentSpeaking]
-  );
 
   const endDemoCall = useCallback(async () => {
     demoRunIdRef.current += 1;
@@ -950,7 +867,7 @@ export default function HomePage() {
             startCameraSignal={startCameraSignal}
             onSignTrigger={(ev: SignEvent) => void handleSignTrigger(ev)}
             onSendWhisper={(text) => void handleUserWhisper(text)}
-            onCameraSnap={(imageBase64, prompt) => {
+            onCameraSnap={(_imageBase64, prompt) => {
               if (percept.status === "connected") {
                 void percept.sendWhisper(prompt);
                 setSession((prev) => ({
@@ -968,11 +885,11 @@ export default function HomePage() {
                 }));
                 return;
               }
-              void dispatchAgent({
-                inputType: "camera_frame",
-                payload: prompt,
-                imageBase64,
-              });
+              setSession((prev) => ({
+                ...prev,
+                lastGuidance:
+                  "Click Start Vision above first so Unmute can see your camera live.",
+              }));
             }}
           />
         </div>

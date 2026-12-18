@@ -38,6 +38,7 @@ export function AslComposer({video, active, connected, busy, send}: {
   const lock = useRef(false);
   const [taught, setTaught] = useState<Taught>({});
   const [armed, setArmed] = useState<string | null>(null);
+  const [showTrainer, setShowTrainer] = useState(false);
   const [points, setPoints] = useState(false);
   const pointsRef = useRef(points);
   pointsRef.current = points;
@@ -161,47 +162,58 @@ export function AslComposer({video, active, connected, busy, send}: {
         </button>
       </div>
       {/* pl-12 keeps the first button clear of Next's dev badge in the bottom-left corner. */}
-      <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs" role="group" aria-label="Teach signs">
-        <span>Teach ({MIN_TAKES} takes each):</span>
-        {PHRASES.map(phrase => {
-          const own = taught[phrase]?.length ?? 0;
-          const count = own + (shared[phrase]?.length ?? 0);
-          return (
-            <span key={phrase} className="flex">
-              <button type="button" aria-pressed={armed === phrase}
-                className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-red-600/70`}
-                onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
-                {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
-              </button>
-              {own > 0 && (
-                <button type="button" aria-label={`Reset ${phrase}`} title={`Delete all takes of “${phrase}”`}
-                  className={`${glass} border-l-0 px-2 py-1 hover:bg-red-600/70`}
-                  onClick={() => {
-                    const next = {...taughtRef.current};
-                    delete next[phrase];
-                    saveTaught(next);
-                    if (armed === phrase) setArmed(null);
-                    setNotice(`Takes for “${phrase}” deleted. Record it again.`);
-                  }}>×</button>
-              )}
-            </span>
-          );
-        })}
-        <button type="button" className="px-2 py-1 underline"
-          onClick={() => { setArmed(null); saveTaught({}); setNotice("Taught signs cleared."); }}>
-          Clear taught
-        </button>
-      </div>
       <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs">
         <button type="button" aria-pressed={points} className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-white/30`}
           onClick={() => setPoints(!points)}>
           Tracking points {points ? "on" : "off"}
         </button>
-        <input aria-label="Your name for the export file" placeholder="your name" value={signer} maxLength={30}
-          className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/70`}
-          onChange={e => setSigner(e.target.value)} />
-        <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
+        <button type="button" aria-pressed={showTrainer || armed !== null}
+          className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-white/30`}
+          onClick={() => setShowTrainer(v => !v)}>
+          {showTrainer || armed !== null ? "Hide trainer" : "Train signs"}
+        </button>
       </div>
+      {(showTrainer || armed !== null) && (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs" role="group" aria-label="Teach signs">
+            <span>Teach ({MIN_TAKES} takes each):</span>
+            {PHRASES.map(phrase => {
+              const own = taught[phrase]?.length ?? 0;
+              const count = own + (shared[phrase]?.length ?? 0);
+              return (
+                <span key={phrase} className="flex">
+                  <button type="button" aria-pressed={armed === phrase}
+                    className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-red-600/70`}
+                    onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
+                    {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
+                  </button>
+                  {own > 0 && (
+                    <button type="button" aria-label={`Reset ${phrase}`} title={`Delete all takes of “${phrase}”`}
+                      className={`${glass} border-l-0 px-2 py-1 hover:bg-red-600/70`}
+                      onClick={() => {
+                        const next = {...taughtRef.current};
+                        delete next[phrase];
+                        saveTaught(next);
+                        if (armed === phrase) setArmed(null);
+                        setNotice(`Takes for “${phrase}” deleted. Record it again.`);
+                      }}>×</button>
+                  )}
+                </span>
+              );
+            })}
+            <button type="button" className="px-2 py-1 underline"
+              onClick={() => { setArmed(null); saveTaught({}); setNotice("Taught signs cleared."); }}>
+              Clear taught
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs">
+            <input aria-label="Your name for the export file" placeholder="your name" value={signer} maxLength={30}
+              className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/70`}
+              onChange={e => setSigner(e.target.value)} />
+            <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
