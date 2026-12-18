@@ -58,7 +58,8 @@ shows "Move back until both shoulders are in view" and does not read signs.
 - **Stay put:** record the takes and do the demo from the same seat, at the
   same distance, signing with the same hand.
 
-In **ASL words** mode the tracked points are drawn over the video: a pink and
+In **ASL words** mode press **Tracking points off** at the bottom of the camera
+to turn the points on. They are drawn over the video: a pink and
 a blue hand skeleton, yellow dots on the shoulders, faint dots on the face. If
 a hand has no skeleton, the recogniser does not see it. Fix the light or the
 position before recording.
@@ -69,7 +70,7 @@ position before recording.
    camera, so the camera does not open a Percept call.
 2. Press **Camera** and allow camera access. The first time, the guided camera
    setup runs. Wait for "Sign a taught phrase, then lower your hands."
-3. Open **Teach signs** under the message box.
+3. Find the phrase buttons at the bottom of the camera view.
 4. Press a phrase, for example **Hi 0/3**. Recording is now on for that phrase
    and stays on.
 5. Start with your hands down. Sign the phrase at normal speed. Lower your
@@ -77,8 +78,10 @@ position before recording.
    take 3. You do not need to touch the laptop between takes.
 6. Press the phrase again to stop recording. It shows **✓** from three takes.
 7. Do the same for the other four phrases.
-8. The second signer then adds three takes of each phrase in the same browser.
-   A phrase keeps its ten newest takes.
+8. A phrase keeps your ten newest takes. The **×** next to a phrase deletes
+   your takes of that phrase only.
+9. Each signer records on their own laptop and shares the takes through Git.
+   The steps are in `data/signs/README.md`.
 
 A take is one movement from hands down to hands down. Sign HOW and YOU as one
 flow. If you drop your hands in between, it becomes two signs.

@@ -38,6 +38,33 @@ export function AslComposer({video, active, connected, busy, send}: {
   const lock = useRef(false);
   const [taught, setTaught] = useState<Taught>({});
   const [armed, setArmed] = useState<string | null>(null);
+  const [points, setPoints] = useState(false);
+  const pointsRef = useRef(points);
+  pointsRef.current = points;
+  // Takes committed to the repo under data/signs, from every signer. Read-only here.
+  const [shared, setShared] = useState<Taught>({});
+  const sharedRef = useRef(shared);
+  const [signer, setSigner] = useState("");
+  useEffect(() => {
+    setSigner(localStorage.getItem(STORE + ".name") ?? "");
+    fetch("/api/signs").then(r => r.json()).then((all: Taught) => { sharedRef.current = all; setShared(all); })
+      .catch(() => { /* no shared takes: own takes still work */ });
+  }, []);
+  /** Own takes plus the shared ones, per phrase. */
+  const everyTake = (own: Taught): Taught => Object.fromEntries(PHRASES.map(p =>
+    [p, [...(sharedRef.current[p] ?? []), ...(own[p] ?? [])]]));
+  function exportTakes() {
+    const name = signer.trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,30}$/.test(name)) return setNotice("Type your name first: letters, digits or dashes.");
+    if (!Object.values(taught).some(takes => takes.length)) return setNotice("Nothing to export: record takes first.");
+    localStorage.setItem(STORE + ".name", name);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(taught)], {type: "application/json"}));
+    link.download = name + ".json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+    setNotice(`Saved ${name}.json to Downloads. Move it into data/signs/${name} and commit it.`);
+  }
   const taughtRef = useRef(taught);
   const armedRef = useRef(armed);
   armedRef.current = armed;
@@ -72,7 +99,7 @@ export function AslComposer({video, active, connected, busy, send}: {
         setStatus("ready");
         return;
       }
-      const found = matchSign(sample, taughtRef.current);
+      const found = matchSign(sample, everyTake(taughtRef.current));
       if (!found) {
         setStatus("retry");
         setNotice(`Teach a phrase first: open Teach signs and record ${MIN_TAKES} takes.`);
@@ -82,7 +109,7 @@ export function AslComposer({video, active, connected, busy, send}: {
       setWords(found.sure ? [found.name] : []);
       setNotice(`Closest: “${found.name}”, ${matchPercent(found.distance)}% match`
         + ` (distance ${found.distance.toFixed(2)}, next ${Number.isFinite(found.runnerUp) ? found.runnerUp.toFixed(2) : "none"}).`);
-    }, signal).catch(() => { if (!signal.aborted) setStatus("error"); });
+    }, signal, () => pointsRef.current).catch(() => { if (!signal.aborted) setStatus("error"); });
     return () => controller.abort();
   }, [active, video]);
 
@@ -137,7 +164,8 @@ export function AslComposer({video, active, connected, busy, send}: {
       <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs" role="group" aria-label="Teach signs">
         <span>Teach ({MIN_TAKES} takes each):</span>
         {PHRASES.map(phrase => {
-          const count = taught[phrase]?.length ?? 0;
+          const own = taught[phrase]?.length ?? 0;
+          const count = own + (shared[phrase]?.length ?? 0);
           return (
             <span key={phrase} className="flex">
               <button type="button" aria-pressed={armed === phrase}
@@ -145,7 +173,7 @@ export function AslComposer({video, active, connected, busy, send}: {
                 onClick={() => { setNotice(""); setArmed(armed === phrase ? null : phrase); }}>
                 {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
               </button>
-              {count > 0 && (
+              {own > 0 && (
                 <button type="button" aria-label={`Reset ${phrase}`} title={`Delete all takes of “${phrase}”`}
                   className={`${glass} border-l-0 px-2 py-1 hover:bg-red-600/70`}
                   onClick={() => {
@@ -163,6 +191,16 @@ export function AslComposer({video, active, connected, busy, send}: {
           onClick={() => { setArmed(null); saveTaught({}); setNotice("Taught signs cleared."); }}>
           Clear taught
         </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 pl-12 text-xs">
+        <button type="button" aria-pressed={points} className={`${glass} px-2 py-1 aria-pressed:border-white aria-pressed:bg-white/30`}
+          onClick={() => setPoints(!points)}>
+          Tracking points {points ? "on" : "off"}
+        </button>
+        <input aria-label="Your name for the export file" placeholder="your name" value={signer} maxLength={30}
+          className={`${glass} w-28 px-2 py-1 text-white placeholder:text-white/70`}
+          onChange={e => setSigner(e.target.value)} />
+        <button type="button" className={`${glass} px-2 py-1`} onClick={exportTakes}>Export my takes</button>
       </div>
     </div>
   );
