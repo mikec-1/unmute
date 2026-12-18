@@ -1,6 +1,5 @@
 # Dependencies
 node_modules/
-public/asl/
 
 # Next.js build output
 .next/
