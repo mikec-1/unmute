@@ -233,7 +233,7 @@ export function AgentTracePanel({
                             className={`h-2 w-2 ${
                               trace.status === "success"
                                 ? "bg-[var(--live)]"
-                                : "bg-rose-500"
+                                : "bg-[var(--ink)]"
                             }`}
                           />
                           <code className="font-mono text-xs font-medium text-[var(--ink)]">

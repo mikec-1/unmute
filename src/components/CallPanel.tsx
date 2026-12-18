@@ -306,7 +306,7 @@ export function CallPanel({
                   className={`px-2 py-1 text-[11px] font-medium ${
                     perceptAgentJoined
                       ? "bg-[var(--live)]/10 text-[var(--live)]"
-                      : "bg-[var(--tally)]/20 text-[#9a6a00]"
+                      : "bg-[var(--ink)]/10 text-[var(--ink-muted)]"
                   }`}
                 >
                   {perceptAgentJoined ? "Live" : "Connecting…"}
@@ -317,7 +317,7 @@ export function CallPanel({
                   className={`inline-flex items-center gap-1 border px-2 py-1.5 text-xs font-medium transition ${
                     perceptMicEnabled
                       ? "border-[var(--hairline)] text-[var(--ink)] hover:bg-[var(--canvas)]"
-                      : "border-rose-200 bg-rose-50 text-rose-700"
+                      : "border-[var(--ink)] bg-[var(--ink)] text-white"
                   }`}
                 >
                   {perceptMicEnabled ? (
@@ -331,7 +331,7 @@ export function CallPanel({
                   onClick={onTogglePerceptCamera}
                   className={`inline-flex items-center gap-1 border px-2 py-1.5 text-xs font-medium transition ${
                     perceptCameraShared
-                      ? "border-[var(--tally)]/50 bg-[var(--tally)]/15 text-[#9a6a00]"
+                      ? "border-[var(--ink)]/40 bg-[var(--ink)]/8 text-[var(--ink)]"
                       : "border-[var(--hairline)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   }`}
                 >
@@ -349,7 +349,7 @@ export function CallPanel({
                   onClick={toggleMic}
                   className={`inline-flex items-center gap-1.5 border px-2.5 py-1.5 text-xs font-medium transition ${
                     micListening
-                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      ? "border-[var(--ink)] bg-[var(--ink)] text-white"
                       : "border-[var(--hairline)] text-[var(--ink)] hover:bg-[var(--canvas)]"
                   }`}
                 >
@@ -412,7 +412,7 @@ export function CallPanel({
         </AnimatePresence>
 
         {(perceptError || micError) && (
-          <p className="mt-2 border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
+          <p className="mt-2 border border-[var(--ink)] bg-[var(--ink)] px-2.5 py-1.5 text-xs text-white">
             {perceptError || micError}
           </p>
         )}
@@ -421,9 +421,9 @@ export function CallPanel({
       <div
         className={`flex flex-wrap items-start justify-between gap-2 border-b px-4 py-2.5 text-xs ${
           guidanceTone === "conflict"
-            ? "border-[var(--tally)]/40 bg-[var(--tally)]/15 text-[#7a4a0a]"
+            ? "border-[var(--ink)]/25 bg-[var(--ink)]/8 text-[var(--ink)]"
             : guidanceTone === "confirmed"
-              ? "border-[var(--live)]/30 bg-[var(--live)]/10 text-[#145c3a]"
+              ? "border-[var(--ink)]/20 bg-white text-[var(--ink)]"
               : "border-[var(--hairline)] bg-[var(--canvas)] text-[var(--ink)]"
         }`}
       >

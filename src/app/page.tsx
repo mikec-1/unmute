@@ -660,7 +660,7 @@ export default function HomePage() {
       </header>
 
       {errorBanner && (
-        <div className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-xs text-rose-900">
+        <div className="border-b border-[var(--ink)] bg-[var(--ink)] px-5 py-2 text-xs text-white">
           <strong className="font-semibold">Error: </strong>
           {errorBanner}
         </div>

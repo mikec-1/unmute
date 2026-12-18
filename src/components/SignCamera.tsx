@@ -112,7 +112,7 @@ function isTfliteInfoLog(args: unknown[]): boolean {
 
 function setupToneClass(tone: SetupTone | undefined): string {
   if (tone === "good") return "border-[var(--tally)] text-[var(--tally)]";
-  if (tone === "adjust") return "border-amber-300 text-amber-100";
+  if (tone === "adjust") return "border-white/70 text-white";
   return "border-white/50 text-white/80";
 }
 
@@ -198,7 +198,7 @@ function SetupOverlay({
               ...handZoneStyle,
               boxShadow:
                 tone === "good"
-                  ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 40px rgba(255,176,32,0.14)"
+                  ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 40px rgba(255,255,255,0.14)"
                   : "0 0 0 9999px rgba(0,0,0,0.4)",
             }}
             animate={{ scale: guideScale }}
@@ -212,7 +212,7 @@ function SetupOverlay({
             style={{
               boxShadow:
                 tone === "good"
-                  ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 48px rgba(255,176,32,0.14)"
+                  ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 48px rgba(255,255,255,0.14)"
                   : "0 0 0 9999px rgba(0,0,0,0.4)",
             }}
           />
@@ -257,7 +257,7 @@ function SetupOverlay({
               cy="18"
               r={RING_RADIUS}
               fill="none"
-              stroke={tone === "good" ? "#ffb020" : "rgba(255,255,255,0.55)"}
+              stroke={tone === "good" ? "#ffffff" : "rgba(255,255,255,0.55)"}
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeDasharray={RING_CIRCUMFERENCE}
@@ -297,7 +297,7 @@ function SetupOverlay({
                 <span
                   className={`px-2 py-0.5 text-[10px] font-medium ${
                     evaluation?.light?.risky
-                      ? "bg-amber-400/20 text-amber-100"
+                      ? "bg-white/20 text-white"
                       : "bg-white/10 text-white/70"
                   }`}
                 >
@@ -332,7 +332,7 @@ function SetupOverlay({
                   phase === "success" || tone === "good"
                     ? "text-[var(--tally)]"
                     : tone === "adjust"
-                      ? "text-amber-100"
+                      ? "text-white"
                       : "text-white/90"
                 }`}
                 aria-live="polite"
@@ -1155,7 +1155,7 @@ export function SignCamera({
                     cy="18"
                     r={RING_RADIUS}
                     fill="none"
-                    stroke="#34d399"
+                    stroke="#ffffff"
                     strokeWidth="2.5"
                     strokeLinecap="round"
                     strokeDasharray={RING_CIRCUMFERENCE}
@@ -1163,7 +1163,7 @@ export function SignCamera({
                     className="transition-[stroke-dashoffset] duration-75"
                   />
                 </svg>
-                <span className="tabular-nums absolute font-mono text-[9px] font-medium text-emerald-300">
+                <span className="tabular-nums absolute font-mono text-[9px] font-medium text-white">
                   {Math.round(holdProgress)}%
                 </span>
               </div>
@@ -1209,7 +1209,7 @@ export function SignCamera({
       </div>
 
       {errorMsg && (
-        <p className="shrink-0 border-t border-amber-500/30 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-100">
+        <p className="shrink-0 border-t border-white/20 bg-white/10 px-3 py-1.5 text-xs text-white/90">
           {errorMsg}
         </p>
       )}
@@ -1222,7 +1222,7 @@ export function SignCamera({
         {mode === "vision" ? (
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
             {perceptCameraShared && (
-              <p className="shrink-0 text-[11px] text-emerald-200/90 sm:max-w-[14rem]">
+              <p className="shrink-0 text-[11px] text-white/70 sm:max-w-[14rem]">
                 Percept-1 sees this camera.
               </p>
             )}

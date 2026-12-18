@@ -31,7 +31,7 @@ export default function RootLayout({
       lang="en"
       className={`${bricolage.variable} ${figtree.variable}`}
     >
-      <body className="min-h-screen bg-[var(--canvas)] font-sans text-[var(--ink)] antialiased selection:bg-[var(--tally)] selection:text-[var(--booth)]">
+      <body className="min-h-screen bg-[var(--canvas)] font-sans text-[var(--ink)] antialiased selection:bg-[var(--ink)] selection:text-white">
         {children}
       </body>
     </html>
