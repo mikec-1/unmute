@@ -51,6 +51,8 @@ interface SpeechRecognitionLike {
   stop: () => void;
 }
 
+export type CallActionStatus = "idle" | "booking" | "emailing";
+
 interface CallPanelProps {
   targetBusiness: string;
   goal: string;
@@ -76,6 +78,13 @@ interface CallPanelProps {
   perceptAgentJoined: boolean;
   onTogglePerceptMic: () => void;
   onTogglePerceptCamera: () => void;
+  /** Live caption line (interim + latest agent/line speech) */
+  liveCaption?: string | null;
+  liveCaptionSpeaker?: "agent" | "receptionist" | null;
+  /** True while Unmute / agent audio is in progress */
+  agentSpeaking?: boolean;
+  /** High-stakes tool progress */
+  actionStatus?: CallActionStatus;
 }
 
 const CLEAN_SIGN_NAMES: Record<GestureKey, string> = {
@@ -148,6 +157,10 @@ export function CallPanel({
   perceptAgentJoined,
   onTogglePerceptMic,
   onTogglePerceptCamera,
+  liveCaption = null,
+  liveCaptionSpeaker = null,
+  agentSpeaking = false,
+  actionStatus = "idle",
 }: CallPanelProps) {
   const [micListening, setMicListening] = useState(false);
   const [interimText, setInterimText] = useState("");
@@ -163,7 +176,7 @@ export function CallPanel({
   useEffect(() => {
     const scroller = bottomRef.current?.parentElement;
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [messages, interimText, bookedEvents.length, emails.length]);
+  }, [messages, interimText, bookedEvents.length, emails.length, liveCaption]);
 
   const stopMic = useCallback(() => {
     recognitionRef.current?.stop();
@@ -442,6 +455,41 @@ export function CallPanel({
           Schedule
         </button>
       </div>
+
+      {(agentSpeaking || actionStatus !== "idle" || liveCaption) && (
+        <div
+          className="border-b border-[var(--ink)] bg-[var(--ink)] px-4 py-3 text-white"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {agentSpeaking && (
+              <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--tally)]">
+                <span className="tally-live h-2 w-2 bg-[var(--tally)]" />
+                Unmute speaking
+              </span>
+            )}
+            {actionStatus === "booking" && (
+              <span className="inline-flex items-center gap-1.5 bg-[var(--tally)] px-2 py-0.5 text-xs font-bold text-[var(--booth)]">
+                Booking…
+              </span>
+            )}
+            {actionStatus === "emailing" && (
+              <span className="inline-flex items-center gap-1.5 bg-[var(--tally)] px-2 py-0.5 text-xs font-bold text-[var(--booth)]">
+                Sending email…
+              </span>
+            )}
+          </div>
+          {liveCaption && (
+            <p className="mt-1.5 text-base font-medium leading-snug sm:text-lg">
+              <span className="mr-2 font-mono text-[10px] font-normal uppercase tracking-wider text-white/50">
+                {liveCaptionSpeaker === "receptionist" ? "Line" : "Unmute"}
+              </span>
+              {liveCaption}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="studio-scroll flex-1 space-y-0 overflow-y-auto px-4 py-3">
         {messages.length === 0 && bookedEvents.length === 0 && emails.length === 0 ? (

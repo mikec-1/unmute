@@ -14,6 +14,17 @@ import {
   X,
 } from "lucide-react";
 import {
+  CAMERA_SETUP_STEPS,
+  SETUP_HOLD_FRAMES,
+  evaluateSetupFrame,
+  readCameraSetupDone,
+  sampleScene,
+  writeCameraSetupDone,
+  type CameraSetupStepId,
+  type SetupFrameEvaluation,
+  type SetupTone,
+} from "@/lib/cameraSetup";
+import {
   GESTURE_META,
   mapMediaPipeToGestureKey,
 } from "@/lib/gestureUtils";
@@ -33,6 +44,7 @@ interface SignCameraProps {
   onCameraSnap: (imageBase64: string, prompt: string) => void;
   suggestedSigns: GestureKey[];
   busy: boolean;
+  callLive?: boolean;
   perceptCameraShared?: boolean;
   onCameraStarted?: () => void;
   startCameraSignal?: number;
@@ -92,6 +104,216 @@ function isTfliteInfoLog(args: unknown[]): boolean {
   );
 }
 
+function setupToneClass(tone: SetupTone | undefined): string {
+  if (tone === "good") return "border-[var(--tally)] text-[var(--tally)]";
+  if (tone === "adjust") return "border-amber-300 text-amber-100";
+  return "border-white/50 text-white/80";
+}
+
+function SetupOverlay({
+  stepIndex,
+  evaluation,
+  holdProgress,
+  modelReady,
+  onSkip,
+  onBack,
+  onAdvance,
+}: {
+  stepIndex: number;
+  evaluation: SetupFrameEvaluation | null;
+  holdProgress: number;
+  modelReady: boolean;
+  onSkip: () => void;
+  onBack: () => void;
+  onAdvance: () => void;
+}) {
+  const step = CAMERA_SETUP_STEPS[stepIndex];
+  const tone = evaluation?.tone ?? "searching";
+  const coaching =
+    evaluation?.coaching ||
+    (!modelReady ? "Starting hand tracker…" : step?.instruction);
+  const quality = evaluation?.quality ?? 0;
+  const hand = evaluation?.hand;
+  // Mirrored video → flip X for on-screen marker
+  const markerLeft = hand ? `${(1 - hand.centerX) * 100}%` : null;
+  const markerTop = hand ? `${hand.centerY * 100}%` : null;
+  const guideScale = 0.88 + Math.min(0.22, quality * 0.22);
+  const ringOffset =
+    RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
+  const lightMean = evaluation?.light?.mean;
+  const bgBusy = evaluation?.background?.busy;
+
+  return (
+    <div className="absolute inset-0 z-20">
+      {/* Full-bleed guide — no chrome stealing video height */}
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute inset-0 bg-black/35" />
+
+        <motion.div
+          className={`absolute left-1/2 top-[4%] h-[72%] w-[min(72%,28rem)] -translate-x-1/2 rounded-[46%_46%_40%_40%] border-[2.5px] transition-colors duration-150 sm:w-[min(58%,32rem)] ${setupToneClass(tone)}`}
+          animate={{ scale: guideScale }}
+          transition={{ type: "spring", stiffness: 220, damping: 22 }}
+          style={{
+            boxShadow:
+              tone === "good"
+                ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 48px rgba(255,176,32,0.14)"
+                : "0 0 0 9999px rgba(0,0,0,0.4)",
+          }}
+        />
+        <div className="absolute left-1/2 top-[6%] h-[12%] w-[18%] max-w-[8rem] -translate-x-1/2 rounded-full border border-white/30" />
+
+        {markerLeft && markerTop && (
+          <motion.div
+            className={`absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 ${
+              tone === "good"
+                ? "border-[var(--tally)] bg-[var(--tally)]"
+                : "border-white bg-white/90"
+            }`}
+            style={{ left: markerLeft, top: markerTop }}
+            animate={{ scale: tone === "good" ? 1.15 : 1 }}
+            transition={{ duration: 0.12 }}
+          />
+        )}
+
+        <div className="absolute right-3 top-3 flex h-14 w-14 items-center justify-center">
+          <svg className="h-14 w-14 -rotate-90" viewBox="0 0 36 36">
+            <circle
+              cx="18"
+              cy="18"
+              r={RING_RADIUS}
+              fill="none"
+              stroke="rgba(255,255,255,0.2)"
+              strokeWidth="2.5"
+            />
+            <circle
+              cx="18"
+              cy="18"
+              r={RING_RADIUS}
+              fill="none"
+              stroke={tone === "good" ? "#ffb020" : "rgba(255,255,255,0.55)"}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeDasharray={RING_CIRCUMFERENCE}
+              strokeDashoffset={ringOffset}
+              className="transition-[stroke-dashoffset] duration-75"
+            />
+          </svg>
+          <span className="absolute font-mono text-[11px] font-semibold text-white">
+            {Math.round(holdProgress)}
+          </span>
+        </div>
+      </div>
+
+      {/* Compact floating HUD — keeps the camera full height */}
+      <div className="absolute inset-x-0 bottom-0 z-10 p-3 sm:p-4">
+        <div className="mx-auto flex max-w-3xl flex-col gap-2 border border-white/15 bg-[var(--booth)]/90 px-3 py-2.5 shadow-lg backdrop-blur-md sm:px-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-white/50">
+              Live setup · {stepIndex + 1}/{CAMERA_SETUP_STEPS.length}
+            </p>
+            <div className="flex gap-1">
+              {CAMERA_SETUP_STEPS.map((s, i) => (
+                <span
+                  key={s.id}
+                  className={`h-1.5 w-3.5 transition-colors ${
+                    i < stepIndex
+                      ? "bg-[var(--tally)]"
+                      : i === stepIndex
+                        ? "bg-white"
+                        : "bg-white/25"
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="ml-auto flex flex-wrap gap-1.5">
+              {typeof lightMean === "number" && (
+                <span
+                  className={`px-2 py-0.5 text-[10px] font-medium ${
+                    evaluation?.light?.risky
+                      ? "bg-amber-400/20 text-amber-100"
+                      : "bg-white/10 text-white/70"
+                  }`}
+                >
+                  Light {Math.round(lightMean)}
+                </span>
+              )}
+              {evaluation?.background && (
+                <span
+                  className={`px-2 py-0.5 text-[10px] font-medium ${
+                    bgBusy
+                      ? "bg-amber-400/20 text-amber-100"
+                      : "bg-white/10 text-white/70"
+                  }`}
+                >
+                  {bgBusy ? "Busy bg" : "Plain bg"}
+                </span>
+              )}
+              {hand && (
+                <span className="bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70">
+                  Dist {Math.round(hand.span * 100)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-lg font-semibold tracking-tight text-white sm:text-xl">
+                {step?.title}
+              </h3>
+              <p
+                className={`mt-0.5 text-sm font-medium leading-snug ${
+                  tone === "good"
+                    ? "text-[var(--tally)]"
+                    : tone === "adjust"
+                      ? "text-amber-100"
+                      : "text-white/85"
+                }`}
+                aria-live="polite"
+              >
+                {tone === "good" && (
+                  <Check
+                    className="mr-1.5 inline h-4 w-4 -translate-y-0.5"
+                    strokeWidth={2.2}
+                  />
+                )}
+                {coaching}
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                onClick={onSkip}
+                className="border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white/70 transition hover:text-white"
+              >
+                Skip
+              </button>
+              {stepIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="border border-white/20 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
+                >
+                  Back
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onAdvance}
+                className="border border-white/25 px-2.5 py-1.5 text-xs font-medium text-white/80 transition hover:bg-white/10"
+              >
+                {stepIndex >= CAMERA_SETUP_STEPS.length - 1
+                  ? "Finish"
+                  : "Skip step"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function withSilencedTfliteInfo<T>(fn: () => T): T {
   const originalError = console.error;
   console.error = (...args: unknown[]) => {
@@ -125,6 +347,7 @@ export function SignCamera({
   onCameraSnap,
   suggestedSigns,
   busy,
+  callLive = false,
   perceptCameraShared = false,
   onCameraStarted,
   startCameraSignal = 0,
@@ -169,6 +392,21 @@ export function SignCamera({
   const [visionPrompt, setVisionPrompt] = useState(
     "Read what I am holding, highlight deadlines or risks, and take action if needed."
   );
+  const [setupActive, setSetupActive] = useState(false);
+  const [setupStepIndex, setSetupStepIndex] = useState(0);
+  const [setupEval, setSetupEval] = useState<SetupFrameEvaluation | null>(null);
+  const [setupHoldProgress, setSetupHoldProgress] = useState(0);
+  const setupActiveRef = useRef(false);
+  setupActiveRef.current = setupActive;
+  const setupStepIndexRef = useRef(0);
+  setupStepIndexRef.current = setupStepIndex;
+  const setupStepIdRef = useRef<CameraSetupStepId>(CAMERA_SETUP_STEPS[0].id);
+  setupStepIdRef.current = CAMERA_SETUP_STEPS[setupStepIndex]?.id ?? "frame";
+  const setupHoldOkRef = useRef(0);
+  const setupSceneTickRef = useRef(0);
+  const setupSceneRef = useRef<ReturnType<typeof sampleScene>>(null);
+  const pendingNotifyRef = useRef(false);
+  const advanceSetupRef = useRef<() => void>(() => {});
 
   const holdStateRef = useRef<{
     gesture: GestureKey | null;
@@ -199,6 +437,32 @@ export function SignCamera({
     return () => clearTimeout(t);
   }, [relayedToast]);
 
+  // Reset hold meter when the setup step changes
+  useEffect(() => {
+    setupHoldOkRef.current = 0;
+    setSetupHoldProgress(0);
+    setSetupEval(null);
+  }, [setupStepIndex]);
+
+  const advanceSetup = useCallback(() => {
+    const next = setupStepIndexRef.current + 1;
+    if (next >= CAMERA_SETUP_STEPS.length) {
+      writeCameraSetupDone(true);
+      setSetupActive(false);
+      setSetupStepIndex(0);
+      setSetupEval(null);
+      setSetupHoldProgress(0);
+      setupHoldOkRef.current = 0;
+      if (pendingNotifyRef.current) {
+        pendingNotifyRef.current = false;
+        onCameraStartedRef.current?.();
+      }
+      return;
+    }
+    setSetupStepIndex(next);
+  }, []);
+  advanceSetupRef.current = advanceSetup;
+
   const handleCustomSignChange = (next: CustomSignMap) => {
     onUpdateCustomSigns(next);
     try {
@@ -210,6 +474,27 @@ export function SignCamera({
       // Ignore storage errors
     }
   };
+
+  const finishSetup = useCallback((persist: boolean) => {
+    if (persist) writeCameraSetupDone(true);
+    setSetupActive(false);
+    setSetupStepIndex(0);
+    setSetupEval(null);
+    setSetupHoldProgress(0);
+    setupHoldOkRef.current = 0;
+    if (pendingNotifyRef.current) {
+      pendingNotifyRef.current = false;
+      onCameraStartedRef.current?.();
+    }
+  }, []);
+
+  const beginSetup = useCallback(() => {
+    setSetupStepIndex(0);
+    setSetupEval(null);
+    setSetupHoldProgress(0);
+    setupHoldOkRef.current = 0;
+    setSetupActive(true);
+  }, []);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -226,13 +511,19 @@ export function SignCamera({
     setCameraOn(false);
     setLiveGesture(null);
     setHoldProgress(0);
+    setSetupActive(false);
+    pendingNotifyRef.current = false;
   }, []);
 
   const startCamera = useCallback(async (notify = true) => {
     setErrorMsg(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: "user" },
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          facingMode: "user",
+        },
         audio: false,
       });
       streamRef.current = stream;
@@ -241,7 +532,11 @@ export function SignCamera({
         await videoRef.current.play();
       }
       setCameraOn(true);
-      if (notify) {
+      const needsSetup = !readCameraSetupDone();
+      if (needsSetup) {
+        pendingNotifyRef.current = notify;
+        beginSetup();
+      } else if (notify) {
         onCameraStartedRef.current?.();
       }
     } catch (err) {
@@ -252,7 +547,7 @@ export function SignCamera({
       );
       setCameraOn(false);
     }
-  }, []);
+  }, [beginSetup]);
 
   useEffect(() => {
     if (startCameraSignal > 0 && !cameraOnRef.current) {
@@ -262,7 +557,8 @@ export function SignCamera({
 
   // Load MediaPipe GestureRecognizer dynamically in the browser
   useEffect(() => {
-    if (!cameraOn || mode !== "call") return;
+    // Run during call mode, and also while camera setup is active (any mode)
+    if (!cameraOn || (mode !== "call" && !setupActive)) return;
     let cancelled = false;
 
     async function initMediaPipe() {
@@ -333,8 +629,49 @@ export function SignCamera({
               handedness
             );
 
+            if (setupActiveRef.current) {
+              setupSceneTickRef.current += 1;
+              const needsScene =
+                setupStepIdRef.current === "light" ||
+                setupStepIdRef.current === "background" ||
+                setupSceneTickRef.current % 8 === 0;
+              if (needsScene && video) {
+                setupSceneRef.current = sampleScene(video);
+              }
+              const evaluation = evaluateSetupFrame({
+                stepId: setupStepIdRef.current,
+                landmarks: landmarks ?? null,
+                scene: setupSceneRef.current,
+              });
+              setSetupEval(evaluation);
+              if (evaluation.ok) {
+                setupHoldOkRef.current += 1;
+                const pct = Math.min(
+                  100,
+                  (setupHoldOkRef.current / SETUP_HOLD_FRAMES) * 100
+                );
+                setSetupHoldProgress(pct);
+                if (setupHoldOkRef.current >= SETUP_HOLD_FRAMES) {
+                  setupHoldOkRef.current = 0;
+                  setSetupHoldProgress(0);
+                  advanceSetupRef.current();
+                }
+              } else {
+                setupHoldOkRef.current = Math.max(
+                  0,
+                  setupHoldOkRef.current - 2
+                );
+                setSetupHoldProgress(
+                  Math.min(
+                    100,
+                    (setupHoldOkRef.current / SETUP_HOLD_FRAMES) * 100
+                  )
+                );
+              }
+            }
+
             const hs = holdStateRef.current;
-            if (detected) {
+            if (detected && !setupActiveRef.current) {
               setLiveGesture(detected);
               if (now - hs.lastFiredAt < COOLDOWN_MS) {
                 setHoldProgress(0);
@@ -390,7 +727,7 @@ export function SignCamera({
         rafRef.current = null;
       }
     };
-  }, [cameraOn, mode]);
+  }, [cameraOn, mode, setupActive]);
 
   useEffect(() => {
     return () => {
@@ -443,23 +780,29 @@ export function SignCamera({
     RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
 
   return (
-    <aside className="relative flex h-full min-h-0 flex-col bg-[var(--booth)] text-white">
+    <aside className="relative flex h-full min-h-[70vh] flex-col bg-[var(--booth)] text-white lg:min-h-0">
       <div
         className={`h-1 shrink-0 ${cameraOn ? "bg-[var(--tally)]" : "bg-transparent"}`}
         aria-hidden
       />
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--booth-lift)] px-3 py-2">
+      <div
+        className={`flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--booth-lift)] px-3 ${
+          setupActive ? "py-1.5" : "py-2"
+        }`}
+      >
         <div className="min-w-0">
           <p className="font-display text-base font-semibold tracking-tight">
             You
           </p>
-          <p className="truncate text-[11px] text-[var(--line)]">
-            {mode === "vision" ? "Vision" : "Signs & controls"}
-          </p>
+          {!setupActive && (
+            <p className="truncate text-[11px] text-[var(--line)]">
+              {mode === "vision" ? "Vision" : "Signs & controls"}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
-          {mode === "call" && (
+          {mode === "call" && !setupActive && (
             <button
               type="button"
               onClick={() => setShowCustomEditor((v) => !v)}
@@ -471,6 +814,21 @@ export function SignCamera({
             >
               <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />
               Phrases
+            </button>
+          )}
+
+          {cameraOn && !setupActive && (
+            <button
+              type="button"
+              onClick={() => {
+                writeCameraSetupDone(false);
+                pendingNotifyRef.current = false;
+                beginSetup();
+              }}
+              className="inline-flex items-center gap-1.5 border border-white/20 px-2 py-1 text-xs font-medium text-white/70 transition hover:text-white"
+              title="Re-run camera framing setup"
+            >
+              Recalibrate
             </button>
           )}
 
@@ -498,12 +856,12 @@ export function SignCamera({
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
+      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-8rem)]">
         <video
           ref={videoRef}
           playsInline
           muted
-          className={`h-full w-full -scale-x-100 object-cover transition-opacity duration-300 ${
+          className={`absolute inset-0 h-full w-full -scale-x-100 object-cover transition-opacity duration-300 ${
             cameraOn ? "opacity-100" : "opacity-0"
           }`}
         />
@@ -520,26 +878,42 @@ export function SignCamera({
           </div>
         )}
 
+        {cameraOn && setupActive && (
+          <SetupOverlay
+            stepIndex={setupStepIndex}
+            evaluation={setupEval}
+            holdProgress={setupHoldProgress}
+            modelReady={modelStatus === "ready"}
+            onSkip={() => finishSetup(true)}
+            onBack={() => setSetupStepIndex((i) => Math.max(0, i - 1))}
+            onAdvance={() => advanceSetupRef.current()}
+          />
+        )}
+
         <div className="absolute left-3 top-3 flex items-center gap-2 bg-[var(--booth)]/85 px-2.5 py-1.5 text-xs font-medium text-white">
           <span
             className={`h-2 w-2 ${
-              cameraOn && (modelStatus === "ready" || mode === "vision")
-                ? "tally-live bg-[var(--tally)]"
-                : cameraOn
-                  ? "bg-[var(--tally)]/50"
-                  : "bg-white/30"
+              setupActive
+                ? "bg-[var(--tally)]"
+                : cameraOn && (modelStatus === "ready" || mode === "vision")
+                  ? "tally-live bg-[var(--tally)]"
+                  : cameraOn
+                    ? "bg-[var(--tally)]/50"
+                    : "bg-white/30"
             }`}
           />
           <span>
             {!cameraOn
               ? "Off"
-              : mode === "vision"
-                ? "Live"
-                : modelStatus === "loading"
-                  ? "Starting…"
-                  : modelStatus === "ready"
-                    ? "Ready"
-                    : "Live"}
+              : setupActive
+                ? "Setup"
+                : mode === "vision"
+                  ? "Live"
+                  : modelStatus === "loading"
+                    ? "Starting…"
+                    : modelStatus === "ready"
+                      ? "Ready"
+                      : "Live"}
           </span>
         </div>
 
@@ -560,7 +934,7 @@ export function SignCamera({
         </AnimatePresence>
 
         <AnimatePresence>
-          {liveGesture && mode === "call" && (
+          {liveGesture && mode === "call" && !setupActive && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -651,7 +1025,11 @@ export function SignCamera({
         </p>
       )}
 
-      <div className="shrink-0 space-y-1.5 border-t border-white/10 bg-[var(--booth)] px-3 py-2">
+      <div
+        className={`shrink-0 space-y-1.5 border-t border-white/10 bg-[var(--booth)] px-3 py-2 ${
+          setupActive ? "hidden" : ""
+        }`}
+      >
         {mode === "vision" ? (
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
             {perceptCameraShared && (
@@ -677,8 +1055,8 @@ export function SignCamera({
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-1.5">
-            <div className="flex gap-1">
+          <div className={`flex flex-col ${callLive ? "gap-2" : "gap-1.5"}`}>
+            <div className={`flex ${callLive ? "gap-1.5" : "gap-1"}`}>
               {INTENT_KEYS.map(({ key, label, Icon }) => {
                 const isSuggested = suggestedSigns.includes(key);
                 return (
@@ -688,13 +1066,20 @@ export function SignCamera({
                     disabled={busy}
                     onClick={() => handleQuickButton(key)}
                     title={customSigns[key]}
-                    className={`flex min-w-0 flex-[1.35] items-center justify-center gap-1 border px-1 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-45 sm:text-xs ${
+                    className={`flex min-w-0 flex-[1.35] items-center justify-center gap-1 border font-medium transition-colors disabled:opacity-45 ${
+                      callLive
+                        ? "min-h-12 px-2 py-3 text-sm sm:text-base"
+                        : "px-1 py-1.5 text-[11px] sm:text-xs"
+                    } ${
                       isSuggested
                         ? "border-white bg-white text-[var(--booth)]"
                         : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
                     }`}
                   >
-                    <Icon className="h-3 w-3 shrink-0" strokeWidth={2} />
+                    <Icon
+                      className={`shrink-0 ${callLive ? "h-4 w-4" : "h-3 w-3"}`}
+                      strokeWidth={2}
+                    />
                     <span className="truncate">{label}</span>
                   </button>
                 );
@@ -708,7 +1093,11 @@ export function SignCamera({
                     disabled={busy}
                     onClick={() => handleQuickButton(key)}
                     title={customSigns[key]}
-                    className={`flex w-8 shrink-0 items-center justify-center border py-1.5 font-mono text-xs font-semibold transition-colors disabled:opacity-45 sm:w-9 ${
+                    className={`flex shrink-0 items-center justify-center border font-mono font-semibold transition-colors disabled:opacity-45 ${
+                      callLive
+                        ? "min-h-12 w-12 text-base sm:w-14 sm:text-lg"
+                        : "w-8 py-1.5 text-xs sm:w-9"
+                    } ${
                       isSuggested
                         ? "border-white bg-white text-[var(--booth)]"
                         : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
@@ -722,22 +1111,31 @@ export function SignCamera({
 
             <form
               onSubmit={handleWhisperSubmit}
-              className="flex items-center gap-1.5 border border-white/15 bg-black/30 p-1 pl-2.5 focus-within:border-white/35"
+              className={`flex items-center gap-1.5 border border-white/15 bg-black/30 focus-within:border-white/35 ${
+                callLive ? "p-1.5 pl-3" : "p-1 pl-2.5"
+              }`}
             >
               <input
                 type="text"
                 value={whisperText}
                 onChange={(e) => setWhisperText(e.target.value)}
                 placeholder="Message…"
-                className="flex-1 bg-transparent text-xs text-white placeholder:text-white/35 focus:outline-none"
+                className={`flex-1 bg-transparent text-white placeholder:text-white/35 focus:outline-none ${
+                  callLive ? "text-sm" : "text-xs"
+                }`}
               />
               <button
                 type="submit"
                 disabled={busy || !whisperText.trim()}
                 aria-label="Relay phrase to call"
-                className="flex h-7 w-7 shrink-0 items-center justify-center bg-white text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-30"
+                className={`flex shrink-0 items-center justify-center bg-white text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-30 ${
+                  callLive ? "h-9 w-9" : "h-7 w-7"
+                }`}
               >
-                <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+                <ArrowUp
+                  className={callLive ? "h-4 w-4" : "h-3.5 w-3.5"}
+                  strokeWidth={2}
+                />
               </button>
             </form>
           </div>
