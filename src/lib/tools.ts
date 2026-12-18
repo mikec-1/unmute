@@ -166,7 +166,7 @@ export async function executeAgentTool(
         const startTime = String(rawArgs.startTime || "17:00");
         const endTime = String(rawArgs.endTime || "17:30");
         const location = rawArgs.location ? String(rawArgs.location) : "Vienna";
-        const notes = rawArgs.notes ? String(rawArgs.notes) : "Booked autonomously by SignRelay";
+        const notes = rawArgs.notes ? String(rawArgs.notes) : "Booked autonomously by Unmute";
 
         const state = getSessionState();
         const conflict = state.calendar.find(
@@ -203,7 +203,7 @@ export async function executeAgentTool(
       case "send_confirmation_email": {
         const state = getSessionState();
         const to = String(rawArgs.to || "").trim() || state.userEmail || "mike@example.com";
-        const subject = String(rawArgs.subject || "SignRelay Booking Confirmation");
+        const subject = String(rawArgs.subject || "Unmute Booking Confirmation");
         const body = String(rawArgs.body || "Your appointment has been confirmed.");
         const resendKey = process.env.RESEND_API_KEY?.trim();
 

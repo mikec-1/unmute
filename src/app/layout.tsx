@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SignRelay — Autonomous Accessibility Call & Action Agent",
+  title: "Unmute — Autonomous Accessibility Call & Action Agent",
   description:
     "Steer live phone and voice calls with webcam hand signs and custom macros, powered by Grok tool calling and Mazed.",
 };

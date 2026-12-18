@@ -1,8 +1,8 @@
-# SignRelay — Autonomous Accessibility Call & Action Agent
+# Unmute — Autonomous Accessibility Call & Action Agent
 
 Built for **Grok Build Hackathon Vienna** (Open Track + Mazed Challenge).
 
-SignRelay lets non-verbal, mute, or deaf users steer live phone/voice calls in real time using webcam gestures (`1–5`, `👍`, `👎`, `✋`, `✌️`, head nods) and custom sign macros—backed by an autonomous **Grok** agent that checks their calendar, flags time conflicts, negotiates, books appointments, and sends real confirmation emails. It also includes an extensible **Blind / Vision Assist** mode using Grok Vision on live camera snapshots.
+Unmute lets non-verbal, mute, or deaf users steer live phone/voice calls in real time using webcam gestures (`1–5`, `👍`, `👎`, `✋`, `✌️`, head nods) and custom sign macros—backed by an autonomous **Grok** agent that checks their calendar, flags time conflicts, negotiates, books appointments, and sends real confirmation emails. It also includes an extensible **Blind / Vision Assist** mode using Grok Vision on live camera snapshots.
 
 ## Quick Start
 
@@ -28,7 +28,7 @@ SignRelay lets non-verbal, mute, or deaf users steer live phone/voice calls in r
 ## Push to GitHub for Your Team
 
 ```bash
-gh repo create signrelay --private --source=. --remote=origin --push
+gh repo create unmute --private --source=. --remote=origin --push
 ```
 
 ## Architecture Overview

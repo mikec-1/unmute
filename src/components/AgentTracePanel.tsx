@@ -27,14 +27,14 @@ function downloadIcs(ev: CalendarEvent) {
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//SignRelay//Hackathon//EN",
+    "PRODID:-//Unmute//Hackathon//EN",
     "BEGIN:VEVENT",
-    `UID:${ev.id}@signrelay.local`,
+    `UID:${ev.id}@unmute.local`,
     `DTSTART:${dateCompact}T${startCompact}`,
     `DTEND:${dateCompact}T${endCompact}`,
     `SUMMARY:${ev.title}`,
     `LOCATION:${ev.location || "Vienna"}`,
-    `DESCRIPTION:${ev.notes || "Booked autonomously by SignRelay"}`,
+    `DESCRIPTION:${ev.notes || "Booked autonomously by Unmute"}`,
     "END:VEVENT",
     "END:VCALENDAR",
   ].join("\r\n");

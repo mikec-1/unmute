@@ -70,7 +70,7 @@ function buildSystemPrompt(req: AgentRequest): string {
   const today = getTodayISO();
   const tomorrow = getTomorrowISO();
 
-  return `You are SignRelay, an autonomous AI phone & accessibility proxy agent acting on behalf of ${state.userName} (email: ${state.userEmail}), who is non-verbal / deaf and steers you live using webcam signs, numbers (1-5), head nods, or short typed whispers.
+  return `You are Unmute, an autonomous AI phone & accessibility proxy agent acting on behalf of ${state.userName} (email: ${state.userEmail}), who is non-verbal / deaf and steers you live using webcam signs, numbers (1-5), head nods, or short typed whispers.
 
 CURRENT CONTEXT:
 - Today's date: ${today} (Tomorrow: ${tomorrow})

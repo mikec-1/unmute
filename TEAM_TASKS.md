@@ -1,4 +1,4 @@
-# SignRelay — 4-Person Task Split & Git Workflow
+# Unmute — 4-Person Task Split & Git Workflow
 
 ## Golden Rule for a 5-Hour Hackathon
 **No slow PR review queues.** Split ownership cleanly by file so you don't overwrite each other, work on short-lived feature branches, and **merge into `main` every 45 minutes** (fast sanity check: `pnpm build` passes, then merge).
