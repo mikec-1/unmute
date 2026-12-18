@@ -445,9 +445,14 @@ export function SignCamera({
   return (
     <aside className="relative flex h-full min-h-0 flex-col bg-[var(--booth)] text-white">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-1.5">
-        <p className="font-display text-sm font-semibold tracking-tight">
-          Unmute
-        </p>
+        <div className="min-w-0">
+          <p className="font-display text-sm font-semibold tracking-tight">
+            You
+          </p>
+          <p className="truncate text-[11px] text-white/45">
+            {mode === "vision" ? "Vision" : "Signs & controls"}
+          </p>
+        </div>
 
         <div className="flex items-center gap-1.5">
           {mode === "call" && (
@@ -482,7 +487,7 @@ export function SignCamera({
             ) : (
               <>
                 <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
-                Start
+                Camera
               </>
             )}
           </button>
@@ -501,9 +506,12 @@ export function SignCamera({
 
         {!cameraOn && (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-            <Camera className="mb-3 h-8 w-8 text-white/35" strokeWidth={1.5} />
-            <p className="max-w-[28ch] text-sm text-white/55">
-              Start the camera for signing, or use the keys below.
+            <Camera className="mb-3 h-8 w-8 text-white/30" strokeWidth={1.5} />
+            <p className="font-display text-base font-medium text-white/70">
+              Camera off
+            </p>
+            <p className="mt-1 text-xs text-white/40">
+              Use the keys below anytime
             </p>
           </div>
         )}
@@ -520,14 +528,14 @@ export function SignCamera({
           />
           <span>
             {!cameraOn
-              ? "Standby"
+              ? "Off"
               : mode === "vision"
-                ? "Vision live"
+                ? "Live"
                 : modelStatus === "loading"
-                  ? "Loading tracker…"
+                  ? "Starting…"
                   : modelStatus === "ready"
-                    ? "Tracking"
-                    : "Camera on"}
+                    ? "Ready"
+                    : "Live"}
           </span>
         </div>
 
@@ -716,7 +724,7 @@ export function SignCamera({
                 type="text"
                 value={whisperText}
                 onChange={(e) => setWhisperText(e.target.value)}
-                placeholder="Type a phrase…"
+                placeholder="Message…"
                 className="flex-1 bg-transparent text-xs text-white placeholder:text-white/35 focus:outline-none"
               />
               <button

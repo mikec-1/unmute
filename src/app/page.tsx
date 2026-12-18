@@ -40,8 +40,8 @@ const INITIAL_UI_STATE: SessionState = {
   emails: [],
   pendingUserSigns: [],
   lastGuidance:
-    "Today 14:00–15:30 is busy (Lecture). 17:00 is free. Start the call when ready.",
-  suggestedSigns: ["Thumb_Up", "Fingers_5", "Victory"],
+    "You stay silent. Unmute speaks on the call, watches your calendar, and waits for your sign.",
+  suggestedSigns: ["Thumb_Up", "Fingers_5", "Closed_Fist"],
 };
 
 function getPresetShortLabel(id: string, fallback: string): string {
@@ -343,7 +343,7 @@ export default function HomePage() {
     if (data.state) {
       setSession({
         ...data.state,
-        lastGuidance: `Live call active with ${targetBusiness} — speak or sign below to steer.`,
+        lastGuidance: `Live with ${targetBusiness}. You stay silent — sign or tap to steer Unmute.`,
       });
     }
     await percept.connect({
@@ -416,10 +416,10 @@ export default function HomePage() {
           </h1>
 
           <select
-            aria-label="Demo scenario"
+            aria-label="Call destination"
             value={activePreset?.id ?? DEMO_PRESETS[0].id}
             onChange={(e) => handleSelectPreset(e.target.value)}
-            className="max-w-[11rem] truncate border border-[var(--hairline)] bg-[var(--panel)] px-2 py-1.5 text-xs text-[var(--ink)] focus:outline-none focus:ring-1 focus:ring-[var(--ink)]"
+            className="max-w-[12rem] truncate border border-[var(--hairline)] bg-[var(--panel)] px-2 py-1.5 text-xs text-[var(--ink)] focus:outline-none focus:ring-1 focus:ring-[var(--ink)]"
           >
             {DEMO_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
@@ -491,7 +491,7 @@ export default function HomePage() {
             {isCallLive ? (
               <>
                 <PhoneOff className="h-3.5 w-3.5" strokeWidth={1.9} />
-                End
+                End call
                 <span className="tabular-nums font-mono text-[11px] opacity-85">
                   {formatTimer(elapsedSeconds)}
                 </span>
@@ -501,7 +501,7 @@ export default function HomePage() {
             ) : (
               <>
                 <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
-                Connect {shortTargetName}
+                Call {shortTargetName}
               </>
             )}
           </button>

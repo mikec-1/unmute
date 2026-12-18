@@ -18,8 +18,7 @@ const ibmPlexSans = IBM_Plex_Sans({
 
 export const metadata: Metadata = {
   title: "Unmute",
-  description:
-    "Silent real-time remote and autonomous voice proxy for live calls.",
+  description: "Live call control when you can’t speak on the line.",
 };
 
 export default function RootLayout({

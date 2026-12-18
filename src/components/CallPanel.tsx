@@ -293,7 +293,7 @@ export function CallPanel({
                       : "bg-[var(--signal)]/15 text-[var(--signal)]"
                   }`}
                 >
-                  {perceptAgentJoined ? "Agent live" : "Joining…"}
+                  {perceptAgentJoined ? "On call" : "Connecting…"}
                 </span>
                 <button
                   type="button"
@@ -423,7 +423,6 @@ export function CallPanel({
             <p className="text-[13px] font-medium leading-snug">{lastGuidance}</p>
             {suggestedSigns.length > 0 && (
               <p className="mt-1 text-[11px] text-current/70">
-                Next:{" "}
                 {suggestedSigns
                   .slice(0, 3)
                   .map((s) => CLEAN_SIGN_NAMES[s])
@@ -444,13 +443,7 @@ export function CallPanel({
       <div className="studio-scroll flex-1 space-y-0 overflow-y-auto px-4 py-3">
         {messages.length === 0 && bookedEvents.length === 0 && emails.length === 0 ? (
           <div className="flex h-full min-h-[160px] flex-col justify-center py-8">
-            <p className="font-display text-lg font-semibold tracking-tight text-[var(--ink)]">
-              Call log
-            </p>
-            <p className="mt-1 max-w-[36ch] text-xs leading-relaxed text-[var(--ink-muted)]">
-              Connect above. Lines from {targetBusiness} and Unmute show here as
-              a simple transcript.
-            </p>
+            <p className="text-xs text-[var(--ink-muted)]">No activity yet</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -499,7 +492,7 @@ export function CallPanel({
                   }`}
                 >
                   <p className="font-mono text-[10px] text-[var(--ink-muted)]">
-                    {isAgent ? "Unmute" : targetBusiness}
+                    {isAgent ? "Unmute" : "Line"}
                   </p>
                   <p className="text-sm leading-relaxed text-[var(--ink)]">
                     {m.text}
@@ -579,18 +572,15 @@ export function CallPanel({
           onSendReceptionistLine(clean);
           setReceptionistInput("");
         }}
-        className="flex flex-wrap items-center gap-2 border-t border-[var(--hairline)] bg-[var(--canvas)] px-4 py-2.5"
+        className="flex flex-wrap items-center gap-1.5 border-t border-[var(--hairline)] px-4 py-2"
       >
-        <span className="font-mono text-[10px] font-medium text-[var(--ink-muted)]">
-          Test
-        </span>
         <input
           type="text"
           value={receptionistInput}
           onChange={(e) => setReceptionistInput(e.target.value)}
           disabled={perceptStatus === "connecting"}
-          placeholder="Receptionist line…"
-          className="min-w-[140px] flex-1 border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--ink)]"
+          placeholder="Incoming line…"
+          className="min-w-[140px] flex-1 border-0 bg-transparent px-0 py-1.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
         />
         {activePreset && (
           <button
@@ -599,9 +589,10 @@ export function CallPanel({
             onClick={() =>
               onSendReceptionistLine(activePreset.sampleReceptionistLine)
             }
-            className="border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink)] transition hover:bg-white disabled:opacity-45"
+            title={activePreset.sampleReceptionistLine}
+            className="text-[11px] font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)] disabled:opacity-45"
           >
-            Sample
+            Suggest
           </button>
         )}
         <button
@@ -611,7 +602,7 @@ export function CallPanel({
             perceptStatus === "connecting" ||
             !receptionistInput.trim()
           }
-          aria-label="Send simulated receptionist line"
+          aria-label="Send incoming line"
           className="flex h-7 w-7 items-center justify-center bg-[var(--ink)] text-white transition hover:opacity-90 disabled:opacity-30"
         >
           <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
