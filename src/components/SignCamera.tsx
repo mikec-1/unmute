@@ -1635,7 +1635,11 @@ export function SignCamera({
               active={cameraOn && !setupActive}
               onWord={(word) => {
                 // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
-                if (performance.now() - holdStateRef.current.lastFiredAt < 2500) return;
+                if (
+                  /^(hi|goodbye)$/i.test(word) &&
+                  performance.now() - holdStateRef.current.lastFiredAt < 2500
+                )
+                  return;
                 setWhisperText((prev) => `${prev.trimEnd()} ${word}`.trim());
               }}
             />
