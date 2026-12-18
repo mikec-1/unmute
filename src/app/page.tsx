@@ -39,8 +39,7 @@ const INITIAL_UI_STATE: SessionState = {
   calendar: createInitialCalendarEvents(),
   emails: [],
   pendingUserSigns: [],
-  lastGuidance:
-    "You stay silent. Unmute speaks on the call, watches your calendar, and waits for your sign.",
+  lastGuidance: "14:00–15:30 busy · 17:00 free",
   suggestedSigns: ["Thumb_Up", "Fingers_5", "Closed_Fist"],
 };
 
@@ -343,7 +342,7 @@ export default function HomePage() {
     if (data.state) {
       setSession({
         ...data.state,
-        lastGuidance: `Live with ${targetBusiness}. You stay silent — sign or tap to steer Unmute.`,
+        lastGuidance: `On call with ${targetBusiness}.`,
       });
     }
     await percept.connect({
