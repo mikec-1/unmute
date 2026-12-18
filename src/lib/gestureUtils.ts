@@ -33,39 +33,56 @@ export const GESTURE_META: Record<
  */
 export function countExtendedFingers(
   landmarks: LandmarkPoint[],
-  handedness: "Left" | "Right" = "Right"
+  _handedness: "Left" | "Right" = "Right"
 ): number {
   if (!landmarks || landmarks.length < 21) return 0;
 
   const wrist = landmarks[0];
+  const indexMcp = landmarks[5];
+  const pinkyMcp = landmarks[17];
+  const palmWidth =
+    Math.hypot(indexMcp.x - pinkyMcp.x, indexMcp.y - pinkyMcp.y) || 1e-6;
   let count = 0;
 
-  // Thumb: compare tip (4) vs IP (3) horizontal offset relative to pinky MCP (17)
+  // Thumb: require extension away from both pinky MCP (4 vs 3) and index MCP (palmWidth)
+  // so a tucked thumb during a 3-finger sign doesn't flicker as a 4th finger.
   const thumbTip = landmarks[4];
   const thumbIp = landmarks[3];
-  const pinkyMcp = landmarks[17];
-  const distTipToPinky = Math.hypot(thumbTip.x - pinkyMcp.x, thumbTip.y - pinkyMcp.y);
-  const distIpToPinky = Math.hypot(thumbIp.x - pinkyMcp.x, thumbIp.y - pinkyMcp.y);
-  const thumbExtended =
-    handedness === "Right"
-      ? distTipToPinky > distIpToPinky * 1.15
-      : distTipToPinky > distIpToPinky * 1.15;
-  if (thumbExtended) count += 1;
+  const distTipToPinky = Math.hypot(
+    thumbTip.x - pinkyMcp.x,
+    thumbTip.y - pinkyMcp.y
+  );
+  const distIpToPinky = Math.hypot(
+    thumbIp.x - pinkyMcp.x,
+    thumbIp.y - pinkyMcp.y
+  );
+  const distTipToIndexMcp = Math.hypot(
+    thumbTip.x - indexMcp.x,
+    thumbTip.y - indexMcp.y
+  );
+  if (
+    distTipToPinky > distIpToPinky * 1.22 &&
+    distTipToIndexMcp > palmWidth * 0.55
+  ) {
+    count += 1;
+  }
 
-  // Index (8 vs 6), Middle (12 vs 10), Ring (16 vs 14), Pinky (20 vs 18)
-  const fingerPairs: [number, number][] = [
-    [8, 6],
-    [12, 10],
-    [16, 14],
-    [20, 18],
+  // Index (8,6,5), Middle (12,10,9), Ring (16,14,13), Pinky (20,18,17)
+  const fingerTriples: [number, number, number][] = [
+    [8, 6, 5],
+    [12, 10, 9],
+    [16, 14, 13],
+    [20, 18, 17],
   ];
 
-  for (const [tipIdx, pipIdx] of fingerPairs) {
+  for (const [tipIdx, pipIdx, mcpIdx] of fingerTriples) {
     const tip = landmarks[tipIdx];
     const pip = landmarks[pipIdx];
+    const mcp = landmarks[mcpIdx];
     const tipDist = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
     const pipDist = Math.hypot(pip.x - wrist.x, pip.y - wrist.y);
-    if (tipDist > pipDist * 1.12) {
+    const mcpDist = Math.hypot(mcp.x - wrist.x, mcp.y - wrist.y);
+    if (tipDist > pipDist * 1.18 && tipDist > mcpDist * 1.35) {
       count += 1;
     }
   }
@@ -78,23 +95,15 @@ export function mapMediaPipeToGestureKey(
   landmarks: LandmarkPoint[] | undefined,
   handedness: "Left" | "Right" = "Right"
 ): GestureKey | null {
-  // A flat hand is both MediaPipe "Open_Palm" and five extended fingers.
-  // That used to mean "wait" and "5 PM" at once. Fist is wait. Open palm is 5.
   if (categoryName === "Closed_Fist") return "Closed_Fist";
   if (categoryName === "Open_Palm") return "Fingers_5";
 
-  if (
-    categoryName === "Thumb_Up" ||
-    categoryName === "Thumb_Down" ||
-    categoryName === "ILoveYou"
-  ) {
+  if (categoryName === "Thumb_Up" || categoryName === "Thumb_Down") {
     return categoryName;
   }
 
   if (landmarks && landmarks.length >= 21) {
     const fingers = countExtendedFingers(landmarks, handedness);
-    if (fingers === 1 && categoryName === "Pointing_Up") return "Fingers_1";
-    // Two raised fingers are always "2". They used to flip between "2" and Victory ("Thanks").
     if (fingers === 1) return "Fingers_1";
     if (fingers === 2) return "Fingers_2";
     if (fingers === 3) return "Fingers_3";
@@ -102,10 +111,35 @@ export function mapMediaPipeToGestureKey(
     if (fingers === 5) return "Fingers_5";
   }
 
+  if (categoryName === "Pointing_Up") return "Fingers_1";
   if (categoryName === "Victory") return "Fingers_2";
-  if (categoryName === "Pointing_Up") return categoryName;
 
   return null;
+}
+
+export function smoothGestureWindow(
+  window: Array<GestureKey | null>,
+  minRatio = 0.6
+): GestureKey | null {
+  if (window.length < 4) return null;
+  const counts = new Map<GestureKey, number>();
+  let bestGesture: GestureKey | null = null;
+  let bestCount = 0;
+
+  for (const item of window) {
+    if (!item) continue;
+    const next = (counts.get(item) ?? 0) + 1;
+    counts.set(item, next);
+    if (next > bestCount) {
+      bestCount = next;
+      bestGesture = item;
+    }
+  }
+
+  if (!bestGesture || bestCount / window.length < minRatio) {
+    return null;
+  }
+  return bestGesture;
 }
 
 function countReversals(values: number[], minStep: number): number {
@@ -168,4 +202,78 @@ export function detectWaveMotion(
   const reversalsX = countReversals(xs, 0.014);
 
   return normDx >= 0.34 && reversalsX >= 1;
+}
+
+export type AttentionReason =
+  | "looking"
+  | "no_face"
+  | "too_far"
+  | "turned_away"
+  | "looking_down";
+
+export interface AttentionEvaluation {
+  attentive: boolean;
+  reason: AttentionReason;
+  yaw: number;
+  pitch: number;
+}
+
+export function evaluateAttention(params: {
+  face: { centerX: number; centerY: number; height: number } | null;
+  keypoints?: Array<{ x: number; y: number }> | null;
+  neutralYaw?: number;
+  neutralPitch?: number;
+}): AttentionEvaluation {
+  const { face, keypoints, neutralYaw, neutralPitch } = params;
+  if (!face) {
+    return { attentive: false, reason: "no_face", yaw: 0, pitch: 0.5 };
+  }
+  if (face.height < 0.12) {
+    return { attentive: false, reason: "too_far", yaw: 0, pitch: 0.5 };
+  }
+  if (!keypoints || keypoints.length < 4) {
+    const centered = face.centerX >= 0.12 && face.centerX <= 0.88;
+    return {
+      attentive: centered,
+      reason: centered ? "looking" : "turned_away",
+      yaw: 0,
+      pitch: 0.5,
+    };
+  }
+
+  const rightEye = keypoints[0];
+  const leftEye = keypoints[1];
+  const nose = keypoints[2];
+  const mouth = keypoints[3];
+
+  const eyeMidX = (rightEye.x + leftEye.x) / 2;
+  const eyeMidY = (rightEye.y + leftEye.y) / 2;
+  const eyeDist = Math.hypot(leftEye.x - rightEye.x, leftEye.y - rightEye.y);
+  if (eyeDist < 0.015) {
+    return { attentive: false, reason: "turned_away", yaw: 1, pitch: 0.5 };
+  }
+
+  const yaw = (nose.x - eyeMidX) / eyeDist;
+  const eyeToMouthY = mouth.y - eyeMidY;
+  if (eyeToMouthY <= 0.01) {
+    return { attentive: false, reason: "looking_down", yaw, pitch: 1 };
+  }
+
+  const pitch = (nose.y - eyeMidY) / eyeToMouthY;
+  const baseYaw = neutralYaw ?? 0;
+  const basePitch = neutralPitch ?? 0.5;
+
+  if (Math.abs(yaw - baseYaw) > 0.36) {
+    return { attentive: false, reason: "turned_away", yaw, pitch };
+  }
+  if (
+    pitch > 0.72 ||
+    pitch - basePitch > 0.19 ||
+    pitch < 0.2 ||
+    basePitch - pitch > 0.24
+  ) {
+    return { attentive: false, reason: "looking_down", yaw, pitch };
+  }
+
+  return { attentive: true, reason: "looking", yaw, pitch };
 }
