@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { startSignEngine } from "@/lib/signEngine";
 import { MIN_TAKES, matchPercent, matchSign } from "@/lib/signMatcher";
 
 // Copyright (c) 2026 Unmute team. Written at Grok Build Hackathon Vienna on 18 December 2026.
 
 const messages = {
-  off: "", // camera off: the row stays empty apart from the button
+  off: "Start the camera to record or recognise signs.",
   loading: "Loading hand and body tracking…",
   ready: "Sign a trained phrase, then lower your hands.",
   signing: "Watching your sign…",
@@ -29,16 +29,17 @@ const allPhrases = (shared: Taught, own: Taught) =>
  * Recognises trained signs next to the shortcut gestures. A recognised phrase is handed to
  * `onWord`, which puts it in the message box. Nothing is sent from here.
  */
-export function AslComposer({video, active, onWord, children}: {
-  /** The message box: it shares one row with the Teach a sign button. */
-  children: ReactNode;
+export function AslComposer({video, active, onWord, onSeen}: {
   video: RefObject<HTMLVideoElement | null>;
   active: boolean;
   onWord: (word: string) => void;
+  /** Every recognised or recorded sign, for the overlay on the camera picture. */
+  onSeen: (phrase: string, detail: string) => void;
 }) {
   const [status, setStatus] = useState<State>("off");
-  const [words, setWords] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
+  const onSeenRef = useRef(onSeen);
+  onSeenRef.current = onSeen;
   const onWordRef = useRef(onWord);
   onWordRef.current = onWord;
   const [taught, setTaught] = useState<Taught>({});
@@ -99,19 +100,19 @@ export function AslComposer({video, active, onWord, children}: {
   }, []);
   useEffect(() => {
     const element = video.current;
-    setWords([]);
     if (!active || !element) {setStatus("off"); return;}
     const controller = new AbortController();
     const {signal} = controller;
     setStatus("loading");
     startSignEngine(element, (event, sample) => {
       if (signal.aborted) return;
-      if (!sample) { setStatus(event); if (event !== "ready") setWords([]); return; }
+      if (!sample) { setStatus(event); return; }
       const phrase = armedRef.current;
       if (phrase) {
         // Recording stays on, so the signer can do all takes without touching the laptop.
         const takes = [...(taughtRef.current[phrase] ?? []), sample].slice(-MAX_TAKES);
         saveTaught({...taughtRef.current, [phrase]: takes});
+        onSeenRef.current(phrase, `Saved take ${takes.length}`);
         setStatus("ready");
         return;
       }
@@ -120,8 +121,10 @@ export function AslComposer({video, active, onWord, children}: {
       if (!found) { setStatus("ready"); return; }
       // A sure match goes straight into the message box, so signs build a sentence hands-free. Nothing is sent.
       if (found.sure) onWordRef.current(found.name);
+      onSeenRef.current(found.name, found.sure
+        ? `Trained sign · ${matchPercent(found.distance)}% match`
+        : `Unsure · ${matchPercent(found.distance)}% match · sign it again`);
       setStatus(found.sure ? "ready" : "retry");
-      setWords(found.sure ? [] : [found.name]);
       setNotice(`${found.sure ? "Added" : "Unsure, closest"}: “${found.name}”, ${matchPercent(found.distance)}% match`
         + ` (distance ${found.distance.toFixed(2)}, next ${Number.isFinite(found.runnerUp) ? found.runnerUp.toFixed(2) : "none"}).`);
     }, signal, () => pointsRef.current).catch(() => { if (!signal.aborted) setStatus("error"); });
@@ -137,32 +140,20 @@ export function AslComposer({video, active, onWord, children}: {
     ? notice || (status === "ready" && trained.length ? `Trained signs: ${trained.join(", ")}. Sign one, then lower your hands.` : messages[status])
     : messages[status];
   return (
-    <div className="relative grid gap-1 text-xs text-white">
-      <div className="flex items-stretch gap-1.5">
-        {children}
-        <button type="button" aria-expanded={open}
-          className={`${glass} shrink-0 px-3 aria-expanded:border-white aria-expanded:bg-white/20`}
-          onClick={() => { setArmed(null); setShowTrainer(!open); }}>
-          {open ? "Close" : "Teach a sign"}
-        </button>
-      </div>
-      {/* Only takes room while there is something to say: what was recognised, or why not. */}
-      {(armed || line || words.length > 0) && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <p role="status" className="min-w-0 flex-1 text-white/80">
+    <div className="relative text-xs text-white">
+      <button type="button" aria-expanded={open}
+        className="inline-flex items-center border border-white/20 px-2 py-1 font-medium text-white/70 transition hover:text-white aria-expanded:border-white aria-expanded:bg-white aria-expanded:text-[var(--booth)]"
+        onClick={() => { setArmed(null); setShowTrainer(!open); }}>
+        {open ? "Close" : "Teach a sign"}
+      </button>
+      {open && (
+        // Drops down from the header button, over the top of the camera picture.
+        <div className="absolute right-0 top-full z-30 mt-2 grid w-[min(34rem,80vw)] gap-1.5 border border-white/30 bg-black/90 p-2">
+          <p role="status" className="text-white/80">
             {armed
               ? `Recording “${armed}”: take ${armedTakes} saved. Sign it, lower your hands, repeat. Press Done to finish.`
               : line}
           </p>
-          {words.map(word => (
-            <button type="button" key={word} className={`${glass} border-white px-2 py-1 font-semibold hover:bg-white/10`}
-              onClick={() => { onWord(word); setNotice(""); setWords([]); setStatus("ready"); }}>{word}</button>
-          ))}
-        </div>
-      )}
-      {open && (
-        // Opens upwards over the camera picture: below the button there is no room on the screen.
-        <div className="absolute inset-x-0 bottom-full z-30 mb-2 grid gap-1.5 border border-white/30 bg-black/90 p-2">
           <div className="flex gap-1.5">
             <input aria-label="New word or phrase to teach" placeholder="Type a new word or phrase, then press Record"
               value={armed ?? newWord} maxLength={40} disabled={armed !== null}

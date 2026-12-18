@@ -489,6 +489,8 @@ export function SignCamera({
   onCameraStartedRef.current = onCameraStarted;
   // Where the wrist was when a shortcut hold began: a shortcut needs a still hand, a trained sign moves.
   const holdOriginRef = useRef({ x: 0, y: 0 });
+  // The last trained sign that was recognised or recorded, shown in the same overlay as the shortcuts.
+  const [signSeen, setSignSeen] = useState<{ label: string; detail: string; id: number } | null>(null);
 
   const [cameraOn, setCameraOn] = useState(false);
   const cameraOnRef = useRef(false);
@@ -1273,6 +1275,27 @@ export function SignCamera({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {/* Trained signs (everyone's takes in data/signs plus this browser's) run next to the shortcuts. */}
+          {mode === "call" && !setupActive && (
+            <AslComposer
+              video={videoRef}
+              active={cameraOn}
+              onSeen={(label, detail) => {
+                const id = Date.now();
+                setSignSeen({ label, detail, id });
+                setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2500);
+              }}
+              onWord={(word) => {
+                // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
+                if (
+                  /^(hi|goodbye)$/i.test(word) &&
+                  performance.now() - holdStateRef.current.lastFiredAt < 2500
+                )
+                  return;
+                setWhisperText((prev) => `${prev.trimEnd()} ${word}`.trim());
+              }}
+            />
+          )}
           {mode === "call" && !setupActive && (
             <button
               type="button"
@@ -1344,7 +1367,7 @@ export function SignCamera({
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-14rem)]">
+      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-19rem)]">
         <video
           ref={videoRef}
           playsInline
@@ -1425,7 +1448,23 @@ export function SignCamera({
         </AnimatePresence>
 
         <AnimatePresence>
-          {liveGesture && mode === "call" && !setupActive && (
+          {signSeen && mode === "call" && !setupActive && (
+            <motion.div
+              key="sign-seen"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.15 }}
+              role="status"
+              className="absolute inset-x-0 bottom-0 z-20 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+            >
+              <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
+                {signSeen.label}
+              </p>
+              <p className="truncate text-xs text-white/60">{signSeen.detail}</p>
+            </motion.div>
+          )}
+          {liveGesture && !signSeen && mode === "call" && !setupActive && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -1546,22 +1585,63 @@ export function SignCamera({
             </button>
           </div>
         ) : (
-          <AslComposer
-            video={videoRef}
-            active={cameraOn && !setupActive}
-            onWord={(word) => {
-              // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
-              if (
-                /^(hi|goodbye)$/i.test(word) &&
-                performance.now() - holdStateRef.current.lastFiredAt < 2500
-              )
-                return;
-              setWhisperText((prev) => `${prev.trimEnd()} ${word}`.trim());
-            }}
-          >
+          <div className={`flex flex-col ${callLive ? "gap-2" : "gap-1.5"}`}>
+            <div className={`flex ${callLive ? "gap-1.5" : "gap-1"}`}>
+              {INTENT_KEYS.map(({ key, label, Icon }) => {
+                const isSuggested = suggestedSigns.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleQuickButton(key)}
+                    title={customSigns[key]}
+                    className={`flex min-w-0 flex-[1.35] items-center justify-center gap-1 border font-medium transition-colors disabled:opacity-45 ${
+                      callLive
+                        ? "min-h-12 px-2 py-3 text-sm sm:text-base"
+                        : "px-1 py-1.5 text-[11px] sm:text-xs"
+                    } ${
+                      isSuggested
+                        ? "border-white bg-white text-[var(--booth)]"
+                        : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
+                    }`}
+                  >
+                    <Icon
+                      className={`shrink-0 ${callLive ? "h-4 w-4" : "h-3 w-3"}`}
+                      strokeWidth={2}
+                    />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+              {NUMBER_KEYS.map(({ key, digit }) => {
+                const isSuggested = suggestedSigns.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleQuickButton(key)}
+                    title={customSigns[key]}
+                    className={`flex shrink-0 items-center justify-center border font-mono font-semibold transition-colors disabled:opacity-45 ${
+                      callLive
+                        ? "min-h-12 w-12 text-base sm:w-14 sm:text-lg"
+                        : "w-8 py-1.5 text-xs sm:w-9"
+                    } ${
+                      isSuggested
+                        ? "border-white bg-white text-[var(--booth)]"
+                        : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
+                    }`}
+                  >
+                    {digit}
+                  </button>
+                );
+              })}
+            </div>
+
             <form
               onSubmit={handleWhisperSubmit}
-              className={`flex min-w-0 flex-1 items-center gap-1.5 border border-white/15 bg-black/30 focus-within:border-white/35 ${
+              className={`flex items-center gap-1.5 border border-white/15 bg-black/30 focus-within:border-white/35 ${
                 callLive ? "p-1.5 pl-3" : "p-1 pl-2.5"
               }`}
             >
@@ -1588,7 +1668,7 @@ export function SignCamera({
                 />
               </button>
             </form>
-          </AslComposer>
+          </div>
         )}
       </div>
     </aside>
