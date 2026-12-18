@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MotionConfig, motion } from "motion/react";
 import {
   Eye,
   Phone,
@@ -70,9 +71,29 @@ function formatTimer(seconds: number): string {
   return `${m}:${s}`;
 }
 
+// The white segment slides to the chosen mode, like a system segmented control.
+const TAB_SPRING = { type: "spring", stiffness: 420, damping: 36 } as const;
+
 export default function HomePage() {
   const [session, setSession] = useState<SessionState>(INITIAL_UI_STATE);
   const [activeTab, setActiveTab] = useState<ProductTab>("live");
+  // Changing mode: the segment slides, and only the chat pane cross-fades. The live camera stays still.
+  const chatPaneRef = useRef<HTMLDivElement>(null);
+  const firstTabRender = useRef(true);
+  useEffect(() => {
+    if (firstTabRender.current) {
+      firstTabRender.current = false;
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    chatPaneRef.current?.firstElementChild?.animate(
+      [
+        { opacity: 0, transform: "translateY(6px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 240, easing: "cubic-bezier(0.32, 0.72, 0, 1)" }
+    );
+  }, [activeTab]);
   const [mode, setMode] = useState<AppMode>("call");
   const [targetBusiness, setTargetBusiness] = useState("Live Call");
   const [goal, setGoal] = useState("");
@@ -599,6 +620,8 @@ export default function HomePage() {
     }
 
     setActiveTab(nextTab);
+    // A finished demo leaves its title in the session; the Live tab shows its own.
+    if (nextTab === "live" && targetBusiness === "Interactive Demo Call") setTargetBusiness("Live Call");
     const nextMode: AppMode = nextTab === "vision" ? "vision" : "call";
     setMode(nextMode);
     setErrorBanner(null);
@@ -729,6 +752,7 @@ export default function HomePage() {
   }, []);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--ink)] lg:h-dvh lg:overflow-hidden">
       {showDemoLoader && (
         <DemoLoadingScreen onComplete={handleDemoLoaderDone} />
@@ -755,6 +779,7 @@ export default function HomePage() {
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
+              {activeTab === "live" && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={TAB_SPRING} />}
               <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
               Live Call
             </button>
@@ -769,6 +794,7 @@ export default function HomePage() {
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
+              {activeTab === "demo" && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={TAB_SPRING} />}
               <PhoneCall className="h-3.5 w-3.5" strokeWidth={1.9} />
               Demo Call
             </button>
@@ -783,6 +809,7 @@ export default function HomePage() {
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
+              {activeTab === "vision" && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={TAB_SPRING} />}
               <Eye className="h-3.5 w-3.5" strokeWidth={1.9} />
               Vision
             </button>
@@ -850,8 +877,8 @@ export default function HomePage() {
         </div>
       )}
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12 lg:overflow-hidden">
-        <div className="apple-pane flex min-h-[72vh] flex-col overflow-hidden lg:col-span-9 lg:min-h-0">
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+        <div className="apple-pane flex min-h-[56vh] flex-col overflow-hidden lg:col-span-9 lg:min-h-0">
           <SignCamera
             connected={
               percept.status === "connected" || demoPhase === "connected"
@@ -894,7 +921,7 @@ export default function HomePage() {
           />
         </div>
 
-        <div className="apple-pane flex min-h-0 flex-col overflow-hidden lg:col-span-3">
+        <div ref={chatPaneRef} className="apple-pane flex min-h-0 flex-col overflow-hidden lg:col-span-3">
           <CallPanel
             activeTab={activeTab}
             demoPhase={demoPhase}
@@ -953,5 +980,6 @@ export default function HomePage() {
         </div>
       </main>
     </div>
+    </MotionConfig>
   );
 }

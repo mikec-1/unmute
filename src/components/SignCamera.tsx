@@ -54,6 +54,7 @@ import {
   stdDev,
   type HeadSample,
 } from "@/lib/headMotion";
+import { SURE_PERCENT } from "@/lib/signMatcher";
 import type {
   AppMode,
   CustomSignMap,
@@ -515,6 +516,8 @@ export function SignCamera({
     id: number;
   } | null>(null);
   // Closest trained phrase while the hands are still up. The ring shows this, not hold time.
+  // True while "Teach a sign" records takes: nothing is sent then, not even a head Yes or No.
+  const recordingRef = useRef(false);
   const [liveMatch, setLiveMatch] = useState<{ phrase: string; percent: number } | null>(null);
 
   const [cameraOn, setCameraOn] = useState(false);
@@ -1124,6 +1127,8 @@ export function SignCamera({
               frameCountRef.current += 1;
               const faceDetector = faceDetectorRef.current;
               let latestHeadMotion: "Head_Nod" | "Head_Shake" | null = null;
+              // Head moves made while a hand is up belong to the sign, not to a Yes or No.
+              if (landmarks?.length) headHistoryRef.current = [];
 
               if (
                 faceDetector &&
@@ -1282,6 +1287,7 @@ export function SignCamera({
                 if (
                   latestHeadMotion &&
                   (SHORTCUTS_ENABLED || !landmarks?.length) &&
+                  !recordingRef.current &&
                   now - hs.lastFiredAt >= COOLDOWN_MS
                 ) {
                   hs.lastFiredAt = now;
@@ -1300,7 +1306,8 @@ export function SignCamera({
                   setSignSeen({
                     label: meaning,
                     detail: latestHeadMotion === "Head_Nod" ? "Head nod" : "Head shake",
-                    percent: 100,
+                    // A head move has no match percent: the ring shows a dash.
+                    percent: -1,
                     id: seenId,
                   });
                   setTimeout(
@@ -1456,44 +1463,43 @@ export function SignCamera({
     setWhisperText("");
   };
 
+  // The bar only appears for a match good enough to send (or a recorded take, percent -1).
+  // No sign or a low match shows nothing over the camera.
+  const goodEnough = (percent: number) => percent < 0 || percent >= SURE_PERCENT;
   const confidence =
     mode === "call" && cameraOn && !setupActive
-      ? liveMatch
+      ? liveMatch && goodEnough(liveMatch.percent)
         ? {
             label: liveMatch.phrase,
             detail: "Closest phrase",
             percent: liveMatch.percent,
           }
-        : signSeen
+        : signSeen && goodEnough(signSeen.percent)
           ? {
               label: signSeen.label,
               detail: signSeen.detail,
               percent: signSeen.percent,
             }
-          : liveGesture
+          : SHORTCUTS_ENABLED && liveGesture
             ? {
                 label: CLEAN_LABELS[liveGesture],
                 detail: customSigns[liveGesture] || "Recognition confidence",
                 percent: gestureScore,
               }
-            : {
-                label: "No sign",
-                detail: "Recognition confidence",
-                percent: 0,
-              }
+            : null
       : null;
   const ringPercent = confidence && confidence.percent > 0 ? confidence.percent : 0;
   const ringOffset =
     RING_CIRCUMFERENCE - (ringPercent / 100) * RING_CIRCUMFERENCE;
 
   return (
-    <aside className="relative flex h-full min-h-[70vh] flex-col bg-[var(--booth)] text-white lg:min-h-0">
+    <aside className="relative flex h-full min-h-[56vh] flex-col bg-[var(--booth)] text-white lg:min-h-0">
       <div
         className={`h-1 shrink-0 ${cameraOn ? "bg-[var(--tally)]" : "bg-transparent"}`}
         aria-hidden
       />
       <div
-        className={`flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--booth-lift)] px-3 ${
+        className={`flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--booth-lift)] px-4 ${
           setupActive ? "py-1.5" : "py-2"
         }`}
       >
@@ -1515,6 +1521,7 @@ export function SignCamera({
               video={videoRef}
               active={cameraOn}
               connected={connected}
+              recordingRef={recordingRef}
               onSeen={(label, detail, percent) => {
                 const id = Date.now();
                 setLiveMatch(null);
@@ -1632,7 +1639,7 @@ export function SignCamera({
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-8rem)]">
+      <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
         <video
           ref={videoRef}
           playsInline
@@ -1648,7 +1655,7 @@ export function SignCamera({
             <p className="font-display text-base font-medium text-white/70">
               Camera off
             </p>
-            <p className="mt-1 text-xs text-white/40">
+            <p className="mt-1 text-xs text-white/55">
               Start the camera to sign
             </p>
           </div>
@@ -1668,9 +1675,9 @@ export function SignCamera({
         )}
 
         <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
-          <div className="flex items-center gap-2 bg-[var(--booth)]/85 px-2.5 py-1.5 text-xs font-medium text-white">
+          <div className="flex items-center gap-2 rounded-full bg-[var(--booth)]/85 px-3 py-1.5 text-xs font-medium text-white">
             <span
-              className={`h-2 w-2 ${
+              className={`h-2 w-2 rounded-full ${
                 setupActive
                   ? "bg-[var(--tally)]"
                   : cameraOn && (modelStatus === "ready" || mode === "vision")
@@ -1739,7 +1746,7 @@ export function SignCamera({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="absolute right-3 top-3 inline-flex items-center gap-1.5 bg-[var(--live)] px-2.5 py-1 text-[11px] font-semibold text-white"
+              className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold text-white"
             >
               <Check className="h-3 w-3" strokeWidth={2.2} />
               Relayed · {relayedToast.label}
@@ -1756,7 +1763,7 @@ export function SignCamera({
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.15 }}
               role="status"
-              className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3 text-white"
+              className="apple-glass-bar absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-4 py-2.5 pl-5 pr-3 text-white"
             >
               <div className="min-w-0">
                 <p className="font-display truncate text-xl font-semibold tracking-tight sm:text-2xl">
@@ -1766,14 +1773,14 @@ export function SignCamera({
               </div>
 
               <div
-                className="relative flex h-10 w-10 shrink-0 items-center justify-center"
+                className="relative flex h-12 w-12 shrink-0 items-center justify-center"
                 aria-label={
                   confidence.percent < 0
                     ? confidence.detail
                     : `${confidence.label} ${confidence.percent}% confidence`
                 }
               >
-                <svg className="h-10 w-10 -rotate-90" viewBox="0 0 36 36" aria-hidden>
+                <svg className="h-12 w-12 -rotate-90" viewBox="0 0 36 36" aria-hidden>
                   <circle
                     cx="18"
                     cy="18"
@@ -1792,10 +1799,10 @@ export function SignCamera({
                     strokeLinecap="round"
                     strokeDasharray={RING_CIRCUMFERENCE}
                     strokeDashoffset={ringOffset}
-                    className="transition-[stroke-dashoffset] duration-75"
+                    className="transition-[stroke-dashoffset] duration-200"
                   />
                 </svg>
-                <span className="tabular-nums absolute font-mono text-[9px] font-medium text-white">
+                <span className="tabular-nums absolute text-[11px] font-semibold text-white">
                   {confidence.percent < 0 ? "—" : `${confidence.percent}%`}
                 </span>
               </div>

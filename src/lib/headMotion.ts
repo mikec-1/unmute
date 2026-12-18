@@ -69,7 +69,8 @@ export function detectHeadYesNo(
   const shake =
     Math.max(...yaws) - restYaw >= side &&
     restYaw - Math.min(...yaws) >= side &&
-    turns(yaws, side) >= 1;
+    // Without a calibrated resting position one glance to the side and back looks like a shake.
+    turns(yaws, side) >= (base.neutralYaw === undefined ? 2 : 1);
   // Down, up, down again (or up, down, up): one dip of the head is not a Yes.
   const nod = spread(pitches) >= swing && turns(pitches, swing * 0.6) >= 2;
 

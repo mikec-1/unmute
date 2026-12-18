@@ -54,8 +54,8 @@ let t = 0; const events = [];
 const feed = (frame, count) => { for (let i = 0; i < count; i++) { const e = cutter.push(frame, t += 33); if (e) events.push(Array.isArray(e) ? 'sample' : e); } };
 feed(down, 10); feed(up, 20); feed(down, 15);   // a real sign
 feed(up, 2); feed(down, 15);                    // a blip
-feed(up, 200);                                  // hands never come down: cut at 4 s
-// The last 'start' is the still-raised hand beginning the next sign after the 4 s cut.
-assert.deepEqual(events, ['start', 'sample', 'start', 'short', 'start', 'sample', 'start']);
+feed(up, 200);                                  // hands never come down: dropped at 4 s, never matched
+feed(down, 15); feed(up, 20); feed(down, 15);   // hands down, then a new sign works again
+assert.deepEqual(events, ['start', 'sample', 'start', 'short', 'start', 'short', 'start', 'sample']);
 
 console.log('PASS: features, matching across speed and position, sign cutting.');

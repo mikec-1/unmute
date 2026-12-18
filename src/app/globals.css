@@ -12,7 +12,8 @@
   --canvas: #f2f2f7;
   --panel: #ffffff;
   --ink: #1d1d1f;
-  --ink-muted: #6e6e73;
+  /* 5.0:1 on the grey segmented track, 6.0:1 on white. */
+  --ink-muted: #636366;
   --hairline: rgba(60, 60, 67, 0.16);
   /* White text on this blue is 4.7:1. */
   --accent: #0071e3;
@@ -114,6 +115,7 @@ button:disabled {
 button:not(:disabled):active {
   transform: scale(0.96);
   filter: brightness(0.92);
+  transition-duration: 90ms;
 }
 button[class*="bg-[var(--ink)]"] {
   background-color: var(--accent);
@@ -121,7 +123,8 @@ button[class*="bg-[var(--ink)]"] {
 }
 button[class*="bg-[var(--ink)]"]:not(:disabled):hover {
   opacity: 1;
-  filter: brightness(1.08);
+  background-color: #0077ed;
+  border-color: #0077ed;
 }
 :is(button, a, input, textarea, select, [role="tab"]):focus-visible {
   outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
@@ -130,6 +133,8 @@ button[class*="bg-[var(--ink)]"]:not(:disabled):hover {
 
 /* Segmented control: grey track, white selected segment. */
 [role="tablist"] {
+  /* One stacking context for the whole control, so the sliding segment stays under every label. */
+  isolation: isolate;
   border-radius: 10px;
   padding: 2px;
   background: rgba(118, 118, 128, 0.14);
@@ -137,11 +142,42 @@ button[class*="bg-[var(--ink)]"]:not(:disabled):hover {
 [role="tablist"] button {
   border-radius: 8px;
 }
+[role="tablist"] button {
+  position: relative;
+}
+[role="tablist"] button:not(:disabled):active {
+  transform: none;
+}
 [role="tablist"] button[aria-selected="true"] {
-  background-color: #fff;
+  background-color: transparent;
   border-color: transparent;
   color: var(--ink);
+}
+/* The sliding white segment (a motion/react shared layout element). */
+.tab-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 8px;
+  background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+
+/* Floating glass bar over the camera: recognised sign on the left, match ring on the right. */
+.apple-glass-bar {
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(28, 28, 30, 0.62);
+  -webkit-backdrop-filter: saturate(1.6) blur(24px);
+  backdrop-filter: saturate(1.6) blur(24px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .apple-glass-bar {
+    background: #1c1c1e;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 /* Fields and bordered cards. */
