@@ -296,7 +296,9 @@ export function useLiveKitPercept({
 
   const sendReceptionistText = useCallback(
     async (text: string) => {
-      return publishControl({ type: "receptionist_text", text });
+      const trimmed = text.trim();
+      if (!trimmed) return false;
+      return publishControl({ type: "receptionist_text", text: trimmed });
     },
     [publishControl]
   );

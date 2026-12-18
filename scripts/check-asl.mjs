@@ -38,7 +38,7 @@ try {
   const btn = name=>page.getByRole('button',{name,exact:true});
   await page.goto(origin);
   await btn('ASL words').click();
-  await btn('Start Camera').click();
+  await btn('Camera').click();
   await page.getByText(/Sign one word/).waitFor();
   console.log('Both actual workers initialized on synthetic video');
   await btn('Stop').click();
@@ -60,7 +60,7 @@ try {
       postMessage({type:'landmarks',frame,poses:1,t:1000*(++i)/clip.fps,ms:1});
     };`
   }));
-  await btn('Start Camera').click();
+  await btn('Camera').click();
   await btn('hello').waitFor();
   const draft=page.getByPlaceholder('Choose words above or type here');
   assert.equal(await draft.inputValue(),'');
@@ -74,12 +74,12 @@ try {
   await page.getByText('Teach signs').click();
   for (const label of ['Hi 0/3','Hi 1/3','Hi 2/3']) {
     await btn(label).click();
-    await btn('Start Camera').click();
+    await btn('Camera').click();
     await page.getByText(/Saved take/).waitFor();
     await btn('Stop').click();
   }
   await btn('Hi ✓').waitFor();
-  await btn('Start Camera').click();
+  await btn('Camera').click();
   await btn('Hi').click();
   assert.match(await draft.inputValue(),/ Hi$/);
   await btn('Stop').click();
