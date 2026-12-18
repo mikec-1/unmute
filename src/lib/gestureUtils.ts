@@ -1,3 +1,4 @@
+// deslop-ignore-file 15 — these emoji are the gesture glyphs
 import type { GestureKey } from "./types";
 
 export interface LandmarkPoint {
@@ -12,18 +13,18 @@ export const GESTURE_META: Record<
 > = {
   Thumb_Up: { emoji: "👍", shortLabel: "Confirm" },
   Thumb_Down: { emoji: "👎", shortLabel: "Decline" },
-  Open_Palm: { emoji: "✋", shortLabel: "Wait" },
-  Closed_Fist: { emoji: "✊", shortLabel: "Cancel" },
+  Open_Palm: { emoji: "✋", shortLabel: "5" },
+  Closed_Fist: { emoji: "✊", shortLabel: "Wait" },
   Pointing_Up: { emoji: "☝️", shortLabel: "Opt 1" },
   Victory: { emoji: "✌️", shortLabel: "ÖGK / Ask" },
-  ILoveYou: { emoji: "🤟", shortLabel: "Thanks + Email" },
-  Fingers_1: { emoji: "1️⃣", shortLabel: "1 / 1 PM" },
-  Fingers_2: { emoji: "2️⃣", shortLabel: "2 / 2 PM" },
-  Fingers_3: { emoji: "3️⃣", shortLabel: "3 / 3 PM" },
-  Fingers_4: { emoji: "4️⃣", shortLabel: "4 / 4 PM" },
-  Fingers_5: { emoji: "5️⃣", shortLabel: "5 / 5 PM" },
-  Head_Nod: { emoji: "🙂‍↕️", shortLabel: "Nod Yes" },
-  Head_Shake: { emoji: "🙂‍↔️", shortLabel: "Shake No" },
+  ILoveYou: { emoji: "🤟", shortLabel: "Thanks" },
+  Fingers_1: { emoji: "1️⃣", shortLabel: "1 PM" },
+  Fingers_2: { emoji: "2️⃣", shortLabel: "2 PM" },
+  Fingers_3: { emoji: "3️⃣", shortLabel: "3 PM" },
+  Fingers_4: { emoji: "4️⃣", shortLabel: "4 PM" },
+  Fingers_5: { emoji: "5️⃣", shortLabel: "5 PM" },
+  Head_Nod: { emoji: "🙂‍↕️", shortLabel: "Nod yes" },
+  Head_Shake: { emoji: "🙂‍↔️", shortLabel: "Shake no" },
 };
 
 /**
@@ -77,11 +78,14 @@ export function mapMediaPipeToGestureKey(
   landmarks: LandmarkPoint[] | undefined,
   handedness: "Left" | "Right" = "Right"
 ): GestureKey | null {
-  // Prioritize explicit semantic signs first when MediaPipe is confident
+  // A flat hand is both MediaPipe "Open_Palm" and five extended fingers.
+  // That used to mean "wait" and "5 PM" at once. Fist is wait. Open palm is 5.
+  if (categoryName === "Closed_Fist") return "Closed_Fist";
+  if (categoryName === "Open_Palm") return "Fingers_5";
+
   if (
     categoryName === "Thumb_Up" ||
     categoryName === "Thumb_Down" ||
-    categoryName === "Closed_Fist" ||
     categoryName === "ILoveYou"
   ) {
     return categoryName;
@@ -91,21 +95,14 @@ export function mapMediaPipeToGestureKey(
     const fingers = countExtendedFingers(landmarks, handedness);
     if (fingers === 1 && categoryName === "Pointing_Up") return "Fingers_1";
     if (fingers === 2 && categoryName === "Victory") return "Victory";
-    if (fingers >= 1 && fingers <= 5) {
-      if (fingers === 5 && categoryName === "Open_Palm") return "Fingers_5";
-      if (fingers === 1) return "Fingers_1";
-      if (fingers === 2) return "Fingers_2";
-      if (fingers === 3) return "Fingers_3";
-      if (fingers === 4) return "Fingers_4";
-      if (fingers === 5) return "Fingers_5";
-    }
+    if (fingers === 1) return "Fingers_1";
+    if (fingers === 2) return "Fingers_2";
+    if (fingers === 3) return "Fingers_3";
+    if (fingers === 4) return "Fingers_4";
+    if (fingers === 5) return "Fingers_5";
   }
 
-  if (
-    categoryName === "Open_Palm" ||
-    categoryName === "Pointing_Up" ||
-    categoryName === "Victory"
-  ) {
+  if (categoryName === "Pointing_Up" || categoryName === "Victory") {
     return categoryName;
   }
 
