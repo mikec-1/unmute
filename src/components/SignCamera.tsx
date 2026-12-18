@@ -42,13 +42,18 @@ import {
 } from "@/lib/cameraSetup";
 import {
   GESTURE_META,
-  detectHeadMotion,
   detectWaveMotion,
   evaluateAttention,
   mapMediaPipeToGestureKey,
   smoothGestureWindow,
   type AttentionReason,
 } from "@/lib/gestureUtils";
+import {
+  detectHeadYesNo,
+  HEAD_WINDOW_MS,
+  stdDev,
+  type HeadSample,
+} from "@/lib/headMotion";
 import type {
   AppMode,
   CustomSignMap,
@@ -76,6 +81,8 @@ interface SignCameraProps {
 // The team recognises only the trained signs in data/signs. The ready-made shortcut gestures
 // (thumbs, numbers, wave, head nod) stay in the code for the camera setup and are off in a call.
 const SHORTCUTS_ENABLED = false;
+// Head nod = Yes and head shake = No stay on in a call, only while no hand is in view.
+const HEAD_YES_NO = true;
 const HOLD_DURATION_MS = 950;
 const COOLDOWN_MS = 2600;
 const HOLD_GRACE_MS = 260;
@@ -500,8 +507,6 @@ export function SignCamera({
   onSignTriggerRef.current = onSignTrigger;
   const onCameraStartedRef = useRef(onCameraStarted);
   onCameraStartedRef.current = onCameraStarted;
-  // Where the wrist was when a shortcut hold began: a shortcut needs a still hand, a trained sign moves.
-  const holdOriginRef = useRef({ x: 0, y: 0 });
   // The last trained sign that was recognised or recorded, shown in the same overlay as the shortcuts.
   const [signSeen, setSignSeen] = useState<{
     label: string;
@@ -544,7 +549,7 @@ export function SignCamera({
     yaws: number[];
     pitches: number[];
   }>({ faces: [], lights: [], hands: [], yaws: [], pitches: [] });
-  const headHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
+  const headHistoryRef = useRef<HeadSample[]>([]);
   const wristHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>(
     []
   );
@@ -718,6 +723,8 @@ export function SignCamera({
           draft.pitches.length > 0
             ? avg(draft.pitches, 0.5)
             : undefined,
+        yawNoise: stdDev(draft.yaws),
+        pitchNoise: stdDev(draft.pitches),
         handBox: {
           x0: Math.max(0, minHandX - 0.2),
           x1: Math.min(1, maxHandX + 0.2),
@@ -978,7 +985,7 @@ export function SignCamera({
           video &&
           recognizer &&
           video.readyState >= 2 &&
-          (setupActive || SHORTCUTS_ENABLED)
+          (setupActive || SHORTCUTS_ENABLED || HEAD_YES_NO)
         ) {
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
@@ -1002,6 +1009,8 @@ export function SignCamera({
               landmarks,
               handedness
             );
+
+            if (!SHORTCUTS_ENABLED && !setupActiveRef.current) detected = null;
 
             if (setupActiveRef.current) {
               setupSceneTickRef.current += 1;
@@ -1165,18 +1174,24 @@ export function SignCamera({
                     }
                   }
 
-                  if (face) {
+                  // Only frames where the eyes, nose and mouth were found (the fallbacks report yaw 1 or pitch 1).
+                  if (
+                    face &&
+                    (det?.keypoints?.length ?? 0) >= 4 &&
+                    Math.abs(att.yaw) < 1 &&
+                    att.pitch < 1
+                  ) {
                     headHistoryRef.current.push({
-                      x: face.centerX,
-                      y: face.centerY,
+                      yaw: att.yaw,
+                      pitch: att.pitch,
                       t: now,
                     });
                     headHistoryRef.current = headHistoryRef.current.filter(
-                      (p) => now - p.t <= 1000
+                      (p) => now - p.t <= HEAD_WINDOW_MS
                     );
-                    latestHeadMotion = detectHeadMotion(
+                    latestHeadMotion = detectHeadYesNo(
                       headHistoryRef.current,
-                      activeCalibration?.faceHeight ?? face.height
+                      activeCalibration ?? undefined
                     );
                   } else {
                     headHistoryRef.current = [];
@@ -1216,6 +1231,7 @@ export function SignCamera({
 
                 let wavedNow = false;
                 if (
+                  SHORTCUTS_ENABLED &&
                   inZone &&
                   landmarks &&
                   landmarks.length >= 21 &&
@@ -1265,6 +1281,7 @@ export function SignCamera({
 
                 if (
                   latestHeadMotion &&
+                  (SHORTCUTS_ENABLED || !landmarks?.length) &&
                   now - hs.lastFiredAt >= COOLDOWN_MS
                 ) {
                   hs.lastFiredAt = now;
@@ -1278,6 +1295,18 @@ export function SignCamera({
                   const meaning =
                     customSignsRef.current[latestHeadMotion] ||
                     GESTURE_META[latestHeadMotion].shortLabel;
+                  // Same overlay and 2.4 s as a trained sign.
+                  const seenId = Date.now();
+                  setSignSeen({
+                    label: meaning,
+                    detail: latestHeadMotion === "Head_Nod" ? "Head nod" : "Head shake",
+                    percent: 100,
+                    id: seenId,
+                  });
+                  setTimeout(
+                    () => setSignSeen((s) => (s?.id === seenId ? null : s)),
+                    2400
+                  );
                   setRelayedToast({
                     label: CLEAN_LABELS[latestHeadMotion],
                     id: Date.now(),
@@ -1485,6 +1514,7 @@ export function SignCamera({
             <AslComposer
               video={videoRef}
               active={cameraOn}
+              connected={connected}
               onSeen={(label, detail, percent) => {
                 const id = Date.now();
                 setLiveMatch(null);
@@ -1496,12 +1526,6 @@ export function SignCamera({
                 setLiveMatch(phrase ? { phrase, percent } : null);
               }}
               onWord={(word) => {
-                // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
-                if (
-                  /^(hi|goodbye)$/i.test(word) &&
-                  performance.now() - holdStateRef.current.lastFiredAt < 2500
-                )
-                  return;
                 // A confident trained sign is spoken at once, like a shortcut gesture.
                 setRelayedToast({ label: word, id: Date.now() });
                 onSendWhisper(word);

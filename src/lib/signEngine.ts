@@ -14,7 +14,7 @@ export type LiveSample = (sample: number[] | null) => void;
 /** How often to emit a partial sample. Full matching every frame is unnecessary. */
 const LIVE_MATCH_MS = 160;
 
-const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm";
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"; // same version as the installed package
 const MODEL =
   "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task";
 

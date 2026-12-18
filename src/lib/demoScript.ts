@@ -264,7 +264,10 @@ export async function signalDemoCall(input: {
     );
   }
 
+  // A typed "1" to "5" (or "option 2") answers like the finger gesture, which is off in a call.
+  const typedNumber = !gesture ? lower.match(/^(?:option\s*)?([1-5])$/)?.[1] : undefined;
   if (
+    typedNumber ||
     gesture === "Fingers_1" ||
     gesture === "Fingers_2" ||
     gesture === "Fingers_3" ||
@@ -273,7 +276,8 @@ export async function signalDemoCall(input: {
     gesture === "Pointing_Up"
   ) {
     const num =
-      gesture === "Fingers_1" || gesture === "Pointing_Up"
+      typedNumber ??
+      (gesture === "Fingers_1" || gesture === "Pointing_Up"
         ? "1"
         : gesture === "Fingers_2"
           ? "2"
@@ -281,7 +285,7 @@ export async function signalDemoCall(input: {
             ? "3"
             : gesture === "Fingers_4"
               ? "4"
-              : "5";
+              : "5");
     return buildResult(
       "agreed",
       [

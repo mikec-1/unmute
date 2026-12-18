@@ -48,8 +48,8 @@ const INITIAL_UI_STATE: SessionState = {
   emails: [],
   pendingUserSigns: [],
   lastGuidance:
-    "Start a Live Call or Demo a Call — your signs, head nods, and ASL phrases will speak for you.",
-  suggestedSigns: ["Thumb_Up", "Thumb_Down", "Closed_Fist"],
+    "Start a Live Call or Demo a Call — your trained signs and typed messages will speak for you.",
+  suggestedSigns: [],
 };
 
 interface DemoCallApiResponse {
@@ -189,7 +189,7 @@ export default function HomePage() {
         setSession((prev) => ({
           ...prev,
           lastGuidance:
-            "Caller connected — use signs, head nods, or ASL words to respond.",
+            "Caller connected — sign a trained phrase or type to respond.",
         }));
       } else if (event.type === "callee_left") {
         setLiveCaption("Caller disconnected.");
@@ -905,7 +905,7 @@ export default function HomePage() {
             elapsedLabel={formatTimer(elapsedSeconds)}
             messages={session.messages}
             lastGuidance={session.lastGuidance}
-            suggestedSigns={session.suggestedSigns}
+            suggestedSigns={[]} // the suggested gestures are off in a call
             busy={busy}
             autoSpeak={autoSpeak}
             onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}

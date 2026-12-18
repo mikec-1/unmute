@@ -79,6 +79,16 @@ export async function POST(request: Request) {
   if (typeof name !== "string" || !/^[a-z0-9-]{1,30}$/.test(name)) {
     return Response.json({ error: "name must be letters, digits or dashes" }, { status: 400 });
   }
+  const share = () => (body?.share === false ? "kept on this laptop" : syncWithRepo(name));
+  // remove: the signer takes a phrase out of their own file, for example after a bad recording.
+  if (typeof body?.remove === "string") {
+    const own = join(dir, name, `${name}.json`);
+    const kept = goodTakes(await readFile(own, "utf8").then(JSON.parse).catch(() => null));
+    if (!(body.remove in kept)) return Response.json({ removed: 0, git: "nothing of yours to delete" });
+    delete kept[body.remove];
+    await writeFile(own, JSON.stringify(kept));
+    return Response.json({ removed: 1, git: await share() });
+  }
   const takes = goodTakes(body?.takes);
   if (Object.keys(takes).some((phrase) => phrase.length > 40)) {
     return Response.json({ error: "phrase too long" }, { status: 400 });
@@ -93,6 +103,5 @@ export async function POST(request: Request) {
   }
   await writeFile(file, JSON.stringify(all));
   // share: false keeps the takes on this laptop only (used by the self-test).
-  const shared = body?.share === false ? "kept on this laptop" : await syncWithRepo(name);
-  return Response.json({ saved: Object.keys(takes).length, git: shared });
+  return Response.json({ saved: Object.keys(takes).length, git: await share() });
 }
