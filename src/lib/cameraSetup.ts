@@ -1,9 +1,9 @@
 /**
- * Mirrors CAMERA_SETUP.md — Face ID–style framing before live signs.
- * Frame / distance / height use the face; the final check uses a hand.
+ * Mirrors CAMERA_SETUP.md — Face ID–style setup for Unmute.
+ * Scene lock (face) → light → hand zone → try a real sign.
  */
 
-export const CAMERA_SETUP_STORAGE_KEY = "unmute.cameraSetup.done.v1";
+export const CAMERA_SETUP_STORAGE_KEY = "unmute.cameraSetup.done.v2";
 
 /** Frames of good signal to fill the ring (~2s at 30fps). */
 export const SETUP_HOLD_FRAMES = 60;
@@ -14,59 +14,54 @@ export const SETUP_INTRO_MS = 1600;
 /** Show a clear success beat before moving to the next step. */
 export const SETUP_SUCCESS_MS = 2000;
 
-export type CameraSetupStepId =
-  | "frame"
-  | "distance"
-  | "height"
-  | "light"
-  | "check";
+export type CameraSetupStepId = "position" | "light" | "hand" | "try_sign";
+
+export type SetupTrack = "face" | "hand" | "scene";
 
 export interface CameraSetupStep {
   id: CameraSetupStepId;
   title: string;
   instruction: string;
   hint: string;
+  track: SetupTrack;
 }
 
 export const CAMERA_SETUP_STEPS: CameraSetupStep[] = [
   {
-    id: "frame",
-    title: "Get in frame",
-    instruction: "Center your face in the oval — head and shoulders visible.",
-    hint: "Look at the camera. The ring tracks your face, not your hand.",
-  },
-  {
-    id: "distance",
-    title: "Find the distance",
-    instruction: "Sit about an arm’s length away (~40–70 cm).",
-    hint: "Move until your face fills the oval comfortably.",
-  },
-  {
-    id: "height",
-    title: "Height & angle",
-    instruction: "Camera at eye level. Face the lens square-on.",
-    hint: "Keep your face centered — not too high or low in the frame.",
+    id: "position",
+    title: "Position",
+    instruction: "Center your face in the oval at arm’s length.",
+    hint: "Head and shoulders visible. Camera near eye level, face the lens.",
+    track: "face",
   },
   {
     id: "light",
-    title: "Light from the front",
-    instruction: "Soft light in front of you. No bright window behind you.",
+    title: "Light",
+    instruction: "Soft light in front of you — no bright window behind.",
     hint: "Backlight washes out your face and hands.",
+    track: "scene",
   },
   {
-    id: "check",
-    title: "Raise a hand",
-    instruction: "Hold one hand up until it locks.",
-    hint: "Last check — then Unmute can read your signs.",
+    id: "hand",
+    title: "Hand",
+    instruction: "Raise your signing hand into the target zone.",
+    hint: "Keep it large and steady in the box — this is where Unmute reads signs.",
+    track: "hand",
+  },
+  {
+    id: "try_sign",
+    title: "Try a sign",
+    instruction: "Hold a thumbs-up (Confirm) in the zone until it locks.",
+    hint: "Same hold you’ll use live — then you’re ready to steer the call.",
+    track: "hand",
   },
 ];
 
 export const SETUP_SUCCESS_COPY: Record<CameraSetupStepId, string> = {
-  frame: "Face locked — nice framing",
-  distance: "Distance locked — perfect",
-  height: "Angle looks good",
+  position: "Position locked — you’re framed",
   light: "Lighting looks good",
-  check: "Hand locked — you’re ready",
+  hand: "Hand zone locked",
+  try_sign: "Sign locked — you’re ready",
 };
 
 export interface FaceMetrics {
@@ -116,6 +111,14 @@ const FACE_GUIDE = {
   x1: 0.72,
   y0: 0.12,
   y1: 0.72,
+};
+
+/** Signing hand target — mid/chest area of the mirrored frame. */
+export const HAND_ZONE = {
+  x0: 0.28,
+  x1: 0.72,
+  y0: 0.28,
+  y1: 0.78,
 };
 
 export function faceFromBoundingBox(
@@ -172,14 +175,26 @@ function faceInGuide(face: FaceMetrics): boolean {
   );
 }
 
-/** Ideal face height in frame ≈ head-and-shoulders distance. */
+export function isGoodFaceDistance(face: FaceMetrics): boolean {
+  return face.height >= 0.16 && face.height <= 0.42;
+}
+
 function faceDistanceQuality(face: FaceMetrics): number {
   const ideal = 0.28;
   return Math.max(0, 1 - Math.min(1, Math.abs(face.height - ideal) / 0.18));
 }
 
-export function isGoodFaceDistance(face: FaceMetrics): boolean {
-  return face.height >= 0.16 && face.height <= 0.42;
+function handInZone(hand: HandMetrics): boolean {
+  return (
+    hand.centerX >= HAND_ZONE.x0 &&
+    hand.centerX <= HAND_ZONE.x1 &&
+    hand.centerY >= HAND_ZONE.y0 &&
+    hand.centerY <= HAND_ZONE.y1
+  );
+}
+
+export function isGoodHandSpan(hand: HandMetrics): boolean {
+  return hand.span >= 0.12 && hand.span <= 0.55;
 }
 
 export function sampleScene(
@@ -264,9 +279,11 @@ export function evaluateSetupFrame(params: {
   stepId: CameraSetupStepId;
   face?: FaceMetrics | null;
   landmarks?: Array<{ x: number; y: number }> | null;
+  /** Mapped gesture key when available (for try_sign). */
+  gesture?: string | null;
   scene?: { light: LightMetrics; background: BackgroundMetrics } | null;
 }): SetupFrameEvaluation {
-  const { stepId, face = null, landmarks, scene } = params;
+  const { stepId, face = null, landmarks, gesture = null, scene } = params;
   const hand = landmarks?.length ? handMetrics(landmarks) : null;
   const light = scene?.light ?? null;
   const background = scene?.background ?? null;
@@ -307,7 +324,7 @@ export function evaluateSetupFrame(params: {
   });
 
   switch (stepId) {
-    case "frame": {
+    case "position": {
       if (!face) return searching("Look at the camera — finding your face…");
       if (!faceInGuide(face)) {
         if (face.centerX < FACE_GUIDE.x0)
@@ -320,27 +337,18 @@ export function evaluateSetupFrame(params: {
           return adjust("Raise the camera or sit taller", 0.35);
         return adjust("Center your face in the oval", 0.4);
       }
-      return good("Face in frame — hold still", 0.85);
-    }
-    case "distance": {
-      if (!face) return searching("Looking for your face to measure distance…");
+      if (face.centerY > 0.62)
+        return adjust("Raise the camera toward eye level", 0.45);
+      if (face.centerY < 0.18)
+        return adjust("Lower the camera a touch", 0.45);
+      if (Math.abs(face.centerX - 0.5) > 0.18)
+        return adjust("Face the lens square-on", 0.5);
       const q = faceDistanceQuality(face);
       if (face.height > 0.42) return adjust("Too close — scoot back", q);
       if (face.height < 0.16) return adjust("Too far — move closer", q);
-      if (isGoodFaceDistance(face)) {
-        return good("Distance looks good — hold", Math.max(0.8, q));
-      }
-      return adjust("Keep adjusting until the ring fills", q);
-    }
-    case "height": {
-      if (!face) return searching("Looking for your face…");
-      if (face.centerY > 0.62)
-        return adjust("Raise the camera toward eye level", 0.35);
-      if (face.centerY < 0.18)
-        return adjust("Lower the camera a touch", 0.35);
-      if (Math.abs(face.centerX - 0.5) > 0.18)
-        return adjust("Face the lens square-on — center yourself", 0.45);
-      return good("Height & angle look good — hold", 0.9);
+      if (!isGoodFaceDistance(face))
+        return adjust("Adjust distance until the ring fills", q);
+      return good("Position looks good — hold still", Math.max(0.8, q));
     }
     case "light": {
       if (!light) return searching("Checking light…");
@@ -358,16 +366,32 @@ export function evaluateSetupFrame(params: {
         Math.min(1, 0.55 + light.mean / 255)
       );
     }
-    case "check": {
-      if (!hand) return searching("Raise one hand and hold…");
-      const inGuide =
-        hand.centerX > 0.15 &&
-        hand.centerX < 0.85 &&
-        hand.centerY > 0.1 &&
-        hand.centerY < 0.9;
-      if (!inGuide || hand.span < 0.1)
-        return adjust("Hold your hand steady in view", 0.35);
-      return good("Hand locked — finishing…", 1);
+    case "hand": {
+      if (!hand) return searching("Raise your signing hand into the box…");
+      if (!handInZone(hand)) {
+        if (hand.centerY > HAND_ZONE.y1)
+          return adjust("Raise your hand into the target", 0.3);
+        if (hand.centerY < HAND_ZONE.y0)
+          return adjust("Lower your hand into the target", 0.3);
+        if (hand.centerX < HAND_ZONE.x0)
+          return adjust("Move your hand right into the box", 0.35);
+        if (hand.centerX > HAND_ZONE.x1)
+          return adjust("Move your hand left into the box", 0.35);
+        return adjust("Bring your hand into the target zone", 0.35);
+      }
+      if (hand.span < 0.12) return adjust("Move your hand a bit closer", 0.4);
+      if (hand.span > 0.55) return adjust("Hand too close — ease back", 0.45);
+      if (!isGoodHandSpan(hand))
+        return adjust("Hold your hand steady in the zone", 0.5);
+      return good("Hand in zone — hold still", 0.95);
+    }
+    case "try_sign": {
+      if (!hand) return searching("Show a thumbs-up in the zone…");
+      if (!handInZone(hand) || hand.span < 0.1)
+        return adjust("Keep your hand in the target zone", 0.35);
+      if (gesture !== "Thumb_Up")
+        return adjust("Hold a thumbs-up (Confirm) until it locks", 0.55);
+      return good("Confirm locked — nice", 1);
     }
     default:
       return searching("Follow the guide…");

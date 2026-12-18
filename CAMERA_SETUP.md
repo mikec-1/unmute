@@ -1,30 +1,31 @@
 # Camera setup (signs & gestures)
 
-Before Unmute reads your hands, run this short setup — same idea as Face ID: get in frame once, then signs stay reliable.
+Before Unmute reads your hands, run this short Face ID–style setup: lock your **scene** (face + light), then lock your **control** (hand + a real sign).
 
-Source tip from Track A [`ASL.md`](https://github.com/mikec-1/unmute/blob/feat/track-a-signs/ASL.md) on `feat/track-a-signs`: **include your shoulders, face, and both hands.** Sign one gesture, lower your hands, and pause.
+Source tip from Track A [`ASL.md`](https://github.com/mikec-1/unmute/blob/feat/track-a-signs/ASL.md) on `feat/track-a-signs`: include head, shoulders, and hands in a comfortable signing distance.
 
-## Quick checklist
+## Steps in the app
 
-1. **Frame** — Center your **face** in the oval (head and shoulders visible). Setup tracks your face like Face ID — not your hand.
-2. **Distance** — About an arm’s length from the lens (~40–70 cm). Too close and the face fills the oval; too far and detection drops.
-3. **Height** — Camera near eye level. Laptop lid angled so you look roughly straight into the lens (not steeply up or down).
-4. **Angle** — Face the camera square-on. Sit centered; avoid strong side profile.
-5. **Light** — Soft light from the **front** (window or lamp in front of you). Avoid a bright window or lamp **behind** you — backlight kills face/hand contrast.
-6. **Hand check** — Raise one hand so sign recognition can lock.
+1. **Position** — Center your face in the oval at about an arm’s length. Camera near eye level, face the lens square-on.
+2. **Light** — Soft light from the **front**. Avoid a bright window or lamp **behind** you.
+3. **Hand** — Raise your signing hand into the on-screen target zone (mid-frame). Keep it large and steady.
+4. **Try a sign** — Hold a thumbs-up (**Confirm**) in that zone until it locks — same hold you’ll use live.
 
-## Why this matters
+Each step pauses so you can read the instruction, fills a ring while you hold a good pose, then shows a clear success beat (or tap **Next**).
 
-Unmute’s browser path uses MediaPipe gesture recognition. It works best when hands are large enough in the frame, lit from the front, and not competing with a bright or cluttered background. Venue lighting is unpredictable — the 1-click relay keys remain the safety net, but a good setup makes live signs trustworthy.
+## Why this shape
+
+- **Face** = scene lock (distance, height, angle) so hands stay in a reliable capture range.
+- **Hand** = control lock so MediaPipe can see the signing hand where gestures fire.
+- **Try a sign** = one successful Confirm so you feel the product before the call starts.
 
 ## In the app
 
 1. Press **Camera** (or start a call — the app opens the camera).
-2. **Live setup** runs like Face ID: each step pauses so you can **read the instruction**, then tracks your face in real time. A ring fills while you hold a good pose, then a clear **success** message stays on screen before the next step (or tap **Next**).
-3. You can **Skip setup** anytime; use **Back** to redo the previous step.
-4. Re-run anytime via **Recalibrate** on the camera panel.
+2. Complete **Live setup** (or **Skip setup**).
+3. Re-run anytime via **Recalibrate**.
 
-Setup completion is stored in `localStorage` (`unmute.cameraSetup.done.v1`) so returning users skip it until they recalibrate.
+Setup completion is stored in `localStorage` (`unmute.cameraSetup.done.v2`).
 
 ## Demo / venue tips
 

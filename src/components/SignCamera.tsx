@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   CAMERA_SETUP_STEPS,
+  HAND_ZONE,
   SETUP_HOLD_FRAMES,
   SETUP_INTRO_MS,
   SETUP_SUCCESS_COPY,
@@ -137,16 +138,17 @@ function SetupOverlay({
   onContinue: () => void;
 }) {
   const step = CAMERA_SETUP_STEPS[stepIndex];
-  const isHandCheck = step?.id === "check";
+  const isHandStep = step?.track === "hand";
+  const isFaceStep = step?.track === "face" || step?.id === "light";
   const tone: SetupTone =
     phase === "success" ? "good" : evaluation?.tone ?? "searching";
   const coaching =
     phase === "intro"
       ? step?.instruction
       : phase === "success"
-        ? SETUP_SUCCESS_COPY[step?.id ?? "frame"]
+        ? SETUP_SUCCESS_COPY[step?.id ?? "position"]
         : evaluation?.coaching ||
-          (!modelReady ? "Starting face tracker…" : step?.instruction);
+          (!modelReady ? "Starting camera tracker…" : step?.instruction);
   const statusLine =
     phase === "intro"
       ? "Read this, then hold the pose"
@@ -158,18 +160,26 @@ function SetupOverlay({
   const quality = evaluation?.quality ?? 0;
   const face = evaluation?.face;
   const hand = evaluation?.hand;
-  // Prefer face marker; hand only on final check. Mirrored video → flip X.
-  const track = isHandCheck ? hand : face;
+  // Mirrored video → flip X for on-screen markers
+  const track = isHandStep ? hand : face;
   const markerLeft = track ? `${(1 - track.centerX) * 100}%` : null;
   const markerTop = track ? `${track.centerY * 100}%` : null;
-  const faceBox = !isHandCheck && face
-    ? {
-        left: `${(1 - face.centerX - face.width / 2) * 100}%`,
-        top: `${(face.centerY - face.height / 2) * 100}%`,
-        width: `${face.width * 100}%`,
-        height: `${face.height * 100}%`,
-      }
-    : null;
+  const faceBox =
+    isFaceStep && face
+      ? {
+          left: `${(1 - face.centerX - face.width / 2) * 100}%`,
+          top: `${(face.centerY - face.height / 2) * 100}%`,
+          width: `${face.width * 100}%`,
+          height: `${face.height * 100}%`,
+        }
+      : null;
+  // Hand zone mirrored for CSS overlay
+  const handZoneStyle = {
+    left: `${(1 - HAND_ZONE.x1) * 100}%`,
+    width: `${(HAND_ZONE.x1 - HAND_ZONE.x0) * 100}%`,
+    top: `${HAND_ZONE.y0 * 100}%`,
+    height: `${(HAND_ZONE.y1 - HAND_ZONE.y0) * 100}%`,
+  };
   const guideScale = 0.92 + Math.min(0.14, quality * 0.14);
   const ringOffset =
     RING_CIRCUMFERENCE - (holdProgress / 100) * RING_CIRCUMFERENCE;
@@ -181,21 +191,32 @@ function SetupOverlay({
       <div className="pointer-events-none absolute inset-0">
         <div className="absolute inset-0 bg-black/35" />
 
-        <motion.div
-          className={`absolute left-1/2 -translate-x-1/2 border-[2.5px] transition-colors duration-150 ${
-            isHandCheck
-              ? "top-[8%] h-[70%] w-[min(70%,26rem)] rounded-[46%_46%_40%_40%] sm:w-[min(55%,30rem)]"
-              : "top-[12%] aspect-square w-[min(58%,20rem)] rounded-full sm:w-[min(42%,22rem)]"
-          } ${setupToneClass(tone)}`}
-          animate={{ scale: guideScale }}
-          transition={{ type: "spring", stiffness: 220, damping: 22 }}
-          style={{
-            boxShadow:
-              tone === "good"
-                ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 48px rgba(255,176,32,0.14)"
-                : "0 0 0 9999px rgba(0,0,0,0.4)",
-          }}
-        />
+        {isHandStep ? (
+          <motion.div
+            className={`absolute border-[2.5px] transition-colors duration-150 ${setupToneClass(tone)}`}
+            style={{
+              ...handZoneStyle,
+              boxShadow:
+                tone === "good"
+                  ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 40px rgba(255,176,32,0.14)"
+                  : "0 0 0 9999px rgba(0,0,0,0.4)",
+            }}
+            animate={{ scale: guideScale }}
+            transition={{ type: "spring", stiffness: 220, damping: 22 }}
+          />
+        ) : (
+          <motion.div
+            className={`absolute left-1/2 top-[12%] aspect-square w-[min(58%,20rem)] -translate-x-1/2 rounded-full border-[2.5px] transition-colors duration-150 sm:w-[min(42%,22rem)] ${setupToneClass(tone)}`}
+            animate={{ scale: guideScale }}
+            transition={{ type: "spring", stiffness: 220, damping: 22 }}
+            style={{
+              boxShadow:
+                tone === "good"
+                  ? "0 0 0 9999px rgba(0,0,0,0.4), inset 0 0 48px rgba(255,176,32,0.14)"
+                  : "0 0 0 9999px rgba(0,0,0,0.4)",
+            }}
+          />
+        )}
 
         {/* Live face box from detector */}
         {faceBox && (
@@ -283,14 +304,19 @@ function SetupOverlay({
                   Light {Math.round(lightMean)}
                 </span>
               )}
-              {face && !isHandCheck && (
+              {face && isFaceStep && (
                 <span className="bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70">
                   Face {Math.round(face.height * 100)}
                 </span>
               )}
-              {isHandCheck && hand && (
+              {isHandStep && hand && (
                 <span className="bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70">
                   Hand {Math.round(hand.span * 100)}
+                </span>
+              )}
+              {step?.id === "try_sign" && (
+                <span className="bg-white/10 px-2 py-0.5 text-[10px] font-medium text-white/70">
+                  Confirm 👍
                 </span>
               )}
             </div>
@@ -462,7 +488,8 @@ export function SignCamera({
   const setupStepIndexRef = useRef(0);
   setupStepIndexRef.current = setupStepIndex;
   const setupStepIdRef = useRef<CameraSetupStepId>(CAMERA_SETUP_STEPS[0].id);
-  setupStepIdRef.current = CAMERA_SETUP_STEPS[setupStepIndex]?.id ?? "frame";
+  setupStepIdRef.current =
+    CAMERA_SETUP_STEPS[setupStepIndex]?.id ?? "position";
   const setupPhaseRef = useRef<SetupPhase>("intro");
   setupPhaseRef.current = setupPhase;
   const setupHoldOkRef = useRef(0);
@@ -763,9 +790,13 @@ export function SignCamera({
                 setupSceneRef.current = sampleScene(video);
               }
 
+              const stepId = setupStepIdRef.current;
+              const needsFace = stepId === "position" || stepId === "light";
+              const needsHand = stepId === "hand" || stepId === "try_sign";
+
               let face: FaceMetrics | null = null;
               const faceDetector = faceDetectorRef.current;
-              if (faceDetector && setupStepIdRef.current !== "check") {
+              if (faceDetector && needsFace) {
                 try {
                   const faceRes = withSilencedTfliteInfo(() =>
                     faceDetector.detectForVideo(video, now)
@@ -784,12 +815,10 @@ export function SignCamera({
               }
 
               const evaluation = evaluateSetupFrame({
-                stepId: setupStepIdRef.current,
+                stepId,
                 face,
-                landmarks:
-                  setupStepIdRef.current === "check"
-                    ? landmarks ?? null
-                    : null,
+                landmarks: needsHand ? landmarks ?? null : null,
+                gesture: needsHand ? detected ?? null : null,
                 scene: setupSceneRef.current,
               });
               setSetupEval(evaluation);
