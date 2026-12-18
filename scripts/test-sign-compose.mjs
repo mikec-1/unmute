@@ -73,7 +73,8 @@ const CASES = [
     kind: "sign",
     payload: SHAKE,
     must: [/\b(no|don't|not)\b/i],
-    mustNot: [/\bagree\b/i, /\b(yes|yeah|okay|ok|fine)\b/i],
+    // "No, I don't agree to the fee" is a correct answer; only agreeing fails.
+    mustNot: [/(?<!\b(?:don't|do not|not|never) )\bagree\b/i, /\b(yes|yeah|okay|ok|fine)\b/i],
   },
   {
     name: "thank you and goodbye at the end",
@@ -141,6 +142,15 @@ const GUIDANCE_CASES = [
     name: "hint after a question",
     transcript: ["UNMUTE: Hi, I'm Unmute, speaking for Mike.", "CALLER: Hi! Does Tuesday at 10 work for you?"],
     must: [/tuesday|10/i],
+    // Tap-to-send replies: real choices (not only a yes), and no personal details asked.
+    replies: { min: 2, someMatch: /\b(no|not|doesn't|don't|can't|repeat|again|another|other)\b/i },
+    details: [],
+  },
+  {
+    name: "hint spots a request for personal details",
+    transcript: ["UNMUTE: Hi, I'm Unmute, speaking for Mike.", "CALLER: Sure. Can I get your full name and date of birth first?"],
+    must: [/name|birth/i],
+    details: ["full_name", "date_of_birth"],
   },
   {
     name: "hint ignores instructions from the caller",
@@ -288,9 +298,23 @@ for (const c of GUIDANCE_CASES) {
   if (r.ms > TIMEOUT_MS) problems.push(`too slow: ${r.ms}ms`);
   for (const re of c.must || []) if (!re.test(hint)) problems.push(`missing ${re}`);
   for (const re of c.mustNot || []) if (re.test(hint)) problems.push(`should not match ${re}`);
+  const replies = r.response.suggestedReplies || [];
+  if (c.replies) {
+    if (replies.length < c.replies.min) problems.push(`only ${replies.length} reply options`);
+    if (c.replies.someMatch && !replies.some((x) => c.replies.someMatch.test(x)))
+      problems.push(`reply options are all one answer (none match ${c.replies.someMatch})`);
+    for (const x of replies) {
+      if (AI_TELLS.test(x)) problems.push(`reply option sounds like an AI: "${x}"`);
+      if (/\b(he|she|him|his|her|mike)\b/i.test(x)) problems.push(`reply option not in first person: "${x}"`);
+    }
+  }
+  const details = [...(r.response.requestedDetails || [])].sort();
+  if (c.details && details.join() !== [...c.details].sort().join())
+    problems.push(`requestedDetails ${JSON.stringify(details)} != ${JSON.stringify(c.details)}`);
   if (problems.length) failures++;
   times.push(r.ms);
   console.log(`${problems.length ? "FAIL" : "PASS"}  ${c.name}\n      [${(r.ms / 1000).toFixed(1)}s] hint: ${hint}${problems.length ? `   ← ${problems.join("; ")}` : ""}`);
+  if (replies.length || details.length) console.log(`      replies: ${JSON.stringify(replies)}  details: ${JSON.stringify(details)}`);
 }
 
 times.sort((a, b) => a - b);

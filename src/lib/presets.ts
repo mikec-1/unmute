@@ -4,7 +4,7 @@ export const DEFAULT_CUSTOM_SIGNS: CustomSignMap = {
   Thumb_Up: "Yes, that sounds good",
   Thumb_Down: "No, that doesn't work for me",
   Open_Palm: "Hi / Goodbye",
-  Closed_Fist: "Hold on a second, or could you repeat that?",
+  Closed_Fist: "Stop talking",
   Pointing_Up: "Option 1",
   Victory: "Thank you so much",
   ILoveYou: "Thank you, goodbye!",

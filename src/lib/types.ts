@@ -130,4 +130,8 @@ export interface AgentResponse {
   tone: MessageTone;
   toolsExecuted: string[];
   usedMockFallback?: boolean;
+  /** Guidance only: 2-3 short first-person replies the user can tap to send. */
+  suggestedReplies?: string[];
+  /** Guidance only: personal details the other person asked for (full_name, phone, ...). */
+  requestedDetails?: string[];
 }

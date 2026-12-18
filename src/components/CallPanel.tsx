@@ -18,6 +18,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { CallInviteCard } from "@/components/CallInviteCard";
+import { DetailsRequestCard, MyDetailsEditor, useMyDetails } from "@/components/MyDetails";
 import type { CallMessage, GestureKey } from "@/lib/types";
 import type { PerceptStatus } from "@/lib/useLiveKitPercept";
 
@@ -40,6 +41,13 @@ interface CallPanelProps {
   onChangeGoal: (val: string) => void;
   onSendReceptionistLine: (text: string) => void;
   onSendUserMessage: (text: string) => void;
+  /** Replies the agent suggests for the last question; a tap relays one like a sign. */
+  replyOptions?: string[];
+  /** Grok's summary of the call that just ended. */
+  callSummary?: string | null;
+  /** Personal details the caller just asked for (agent's info_request). */
+  requestedDetails?: string[];
+  onDismissDetails?: () => void;
   onStartLiveCall: () => void;
   onStartDemoCall: () => void;
   perceptStatus: PerceptStatus;
@@ -91,6 +99,10 @@ export function CallPanel({
   onChangeGoal,
   onSendReceptionistLine,
   onSendUserMessage,
+  replyOptions = [],
+  callSummary = null,
+  requestedDetails = [],
+  onDismissDetails = () => {},
   onStartLiveCall,
   onStartDemoCall,
   perceptStatus,
@@ -111,6 +123,7 @@ export function CallPanel({
   const [receptionistInput, setReceptionistInput] = useState("");
   const [userInput, setUserInput] = useState("");
   const [showGoalEditor, setShowGoalEditor] = useState(false);
+  const [myDetails, setMyDetail] = useMyDetails();
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -457,6 +470,7 @@ export function CallPanel({
                   Opens a live Percept-1 voice room with a QR code &amp; link so someone can answer on their phone or a second tab. Toggle{" "}
                   <strong>Share Cam</strong> anytime mid-call to show Unmute objects or text.
                 </p>
+                <MyDetailsEditor details={myDetails} onChange={setMyDetail} />
               </div>
             ) : activeTab === "demo" ? (
               <div className="border border-[var(--hairline)] bg-[var(--canvas)] p-4">
@@ -555,8 +569,42 @@ export function CallPanel({
           </div>
         )}
 
+        {!isLive && callSummary && (
+          <div className="mt-4 border border-[var(--hairline)] p-3">
+            <p className="font-mono text-[10px] text-[var(--ink-muted)]">Call summary · Grok</p>
+            <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-[var(--ink)]">{callSummary}</p>
+          </div>
+        )}
+
         <div ref={bottomRef} />
       </div>
+
+      {isLive && requestedDetails.length > 0 && (
+        <DetailsRequestCard
+          key={requestedDetails.join()}
+          fields={requestedDetails}
+          details={myDetails}
+          busy={busy}
+          onShare={onSendUserMessage}
+          onDismiss={onDismissDetails}
+        />
+      )}
+
+      {isLive && replyOptions.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 border-t border-[var(--hairline)] px-4 pt-2" aria-label="Suggested replies">
+          {replyOptions.map((reply) => (
+            <button
+              key={reply}
+              type="button"
+              disabled={busy}
+              onClick={() => onSendUserMessage(reply)}
+              className="min-h-11 border border-[var(--hairline)] px-3 py-1 text-sm text-[var(--ink)] transition hover:border-[var(--ink)] disabled:opacity-30 sm:min-h-0 sm:px-2.5 sm:text-xs"
+            >
+              {reply}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* The signer's typed fallback: what a sign did not catch can be typed here and is relayed like a sign. */}
       <form

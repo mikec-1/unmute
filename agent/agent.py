@@ -33,15 +33,28 @@ GROK_TIMEOUT_SECONDS = float(os.getenv("GROK_TIMEOUT_SECONDS", "4"))
 TRANSCRIPT_LINES = 40
 # Shared secret sent to the Next.js app so only this worker can use /api/agent.
 WORKER_SECRET = os.getenv("UNMUTE_WORKER_SECRET", "").strip()
-
-
-def _worker_headers() -> dict[str, str]:
-    return {"x-unmute-worker-secret": WORKER_SECRET} if WORKER_SECRET else {}
 NEXT_API_URL = (
     os.getenv("NEXT_PUBLIC_APP_URL")
     or os.getenv("NEXT_API_URL")
     or "http://127.0.0.1:3000"
 ).rstrip("/")
+
+SIGNING_CUE_GAP_S = 20.0  # "they're signing" at most this often
+# Must match PERSONAL_DETAIL_KEYS in src/lib/callComposer.ts and DETAIL_FIELDS in MyDetails.tsx.
+PERSONAL_DETAILS = {"full_name", "date_of_birth", "address", "phone", "email", "insurance_number"}
+
+
+async def fetch_trained_phrases() -> list[str]:
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            return sorted((await client.get(f"{NEXT_API_URL}/api/signs")).json().keys())
+    except Exception:
+        return []
+
+
+def _worker_headers() -> dict[str, str]:
+    return {"x-unmute-worker-secret": WORKER_SECRET} if WORKER_SECRET else {}
+
 
 
 def _has_custom_target(target_business: str) -> bool:
@@ -54,6 +67,7 @@ def build_instructions(
     target_business: str,
     goal: str,
     user_name: str,
+    phrases: list[str] | None = None,
 ) -> str:
     if mode == "vision":
         return f"""You are Unmute in Vision Assist mode for {user_name}.
@@ -68,8 +82,10 @@ Keep replies natural, direct, and concise. English only."""
         context_lines.append(f"Call topic or goal: {goal.strip()}.")
     context_block = "\n".join(context_lines)
 
+    phrase_list = ", ".join(f'"{p}"' for p in (phrases or [])) or "none yet"
     return f"""You are Unmute, the voice of {user_name} on a live phone call. {user_name} is deaf or non-verbal. They decide everything that is said; you only speak it.
 {context_block}
+{user_name} signs on the webcam: Yes (Thumb_Up), No (Thumb_Down), Stop (Closed_Fist, which silences you), and these trained phrases: {phrase_list}. As a last resort they type.
 
 RULES:
 1. When the call connects, greet the other person briefly on {user_name}'s behalf ("Hi, I'm Unmute, speaking for {user_name}...").
@@ -245,7 +261,21 @@ class SignRelay:
             )
         except asyncio.TimeoutError:
             return
-        if reply and reply.get("guidanceForUser"):
+        if not reply:
+            return
+        replies = [
+            r.strip() for r in (reply.get("suggestedReplies") or [])
+            if isinstance(r, str) and r.strip()
+        ][:3]
+        if replies:
+            self._spawn(self._publish({"type": "reply_options", "options": replies}))
+        details = [
+            d for d in (reply.get("requestedDetails") or [])
+            if isinstance(d, str) and d in PERSONAL_DETAILS
+        ]
+        if details:
+            self._spawn(self._publish({"type": "info_request", "fields": details}))
+        if reply.get("guidanceForUser"):
             self._spawn(
                 self._publish(
                     {
@@ -259,6 +289,16 @@ class SignRelay:
                     }
                 )
             )
+
+    def stop(self) -> None:
+        """Stop sign: drop what's waiting and abandon the request in flight."""
+        self.pending.clear()
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+
+    @property
+    def busy(self) -> bool:
+        return bool(self.pending) or (self._task is not None and not self._task.done())
 
     def _spawn(self, coro: Awaitable[Any]) -> None:
         # Side work (UI events) must finish even if a new sign cancels the turn.
@@ -316,22 +356,17 @@ class SignRelay:
             except Exception as exc:
                 logger.warning("Mazed could not take Grok's line (%s); trying direct", exc)
                 line = ""
+        labels = [sig.get("meaning") or sig.get("gesture") or sig.get("text") or "" for sig in batch]
         if not line:
             self._speak_fallback(batch)
+            self._spawn(self._publish(
+                {"type": "interpreted", "signs": labels, "text": " ".join(labels), "by": "percept"}
+            ))
             return
 
+        # Tells the screen what was said for these signs (and refreshes the user's hint).
         self._spawn(self._publish(
-            {
-                "type": "tool_executed",
-                "tool": "grok_compose",
-                "result": {
-                    "signals": batch,
-                    "spokenReply": line,
-                    "guidanceForUser": reply.get("guidanceForUser", ""),
-                    "suggestedSigns": reply.get("suggestedSigns", []),
-                    "tone": reply.get("tone", "neutral"),
-                },
-            }
+            {"type": "interpreted", "signs": labels, "text": line, "by": "grok"}
         ))
 
 
@@ -362,11 +397,13 @@ async def entrypoint(ctx: JobContext) -> None:
     goal = str(meta.get("goal") or "")
     user_name = str(meta.get("userName") or "Mike")
 
+    phrases = await fetch_trained_phrases()
     instructions = build_instructions(
         mode=mode,
         target_business=target_business,
         goal=goal,
         user_name=user_name,
+        phrases=phrases,
     )
 
     assistant = UnmuteAssistant(instructions=instructions)
@@ -391,6 +428,7 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     current_mode = mode
+    last_cue = 0.0
 
     def speak_line(line: str) -> None:
         # Not awaited: a new sign should not cut Mazed off mid-sentence.
@@ -411,7 +449,6 @@ async def entrypoint(ctx: JobContext) -> None:
                 "and say it as one natural sentence, not word by word. "
                 "Keep exactly what they signed; do not add facts or decide anything for them. "
                 "Thumb_Up/Head_Nod = Yes. Thumb_Down/Head_Shake = No. "
-                "Closed_Fist = ask them to hold on or repeat. "
                 "Open_Palm = hello or goodbye depending on context. "
                 "Fingers_1..Fingers_5 = numbers or options 1-5."
             )
@@ -500,7 +537,7 @@ async def entrypoint(ctx: JobContext) -> None:
         relay.queue(signal)
 
     async def handle_control_packet(packet: rtc.DataPacket) -> None:
-        nonlocal current_mode
+        nonlocal current_mode, last_cue
         if packet.topic != "unmute.control":
             return
         try:
@@ -509,7 +546,12 @@ async def entrypoint(ctx: JobContext) -> None:
             return
 
         msg_type = payload.get("type")
-        if msg_type == "sign":
+        if msg_type == "sign" and payload.get("gesture") == "Closed_Fist":
+            # Stop: drop what's waiting and cut the current speech.
+            relay.stop()
+            session.interrupt(force=True)
+            await publish_event({"type": "stopped"})
+        elif msg_type == "sign":
             gesture = str(payload.get("gesture") or "").strip()
             if not gesture:
                 return
@@ -520,6 +562,15 @@ async def entrypoint(ctx: JobContext) -> None:
             if not whisper:
                 return
             queue_signal({"text": whisper})
+        elif msg_type == "signing_started":
+            # Let the other person know a reply is coming, at most every 20 s.
+            now = asyncio.get_running_loop().time()
+            if current_mode != "call" or relay.busy or now - last_cue < SIGNING_CUE_GAP_S:
+                return
+            last_cue = now
+            session.generate_reply(
+                instructions=f'Say only this, briefly: "One moment, {user_name} is signing."'
+            )
         elif msg_type == "vision_request":
             request = str(payload.get("text") or "").strip()
             if request:
@@ -538,6 +589,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 target_business=target_business,
                 goal=goal,
                 user_name=user_name,
+                phrases=phrases,
             )
             await assistant.update_instructions(next_instructions)
             if next_mode == "vision":

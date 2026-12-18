@@ -85,9 +85,9 @@ async def test_single_sign_is_spoken_with_grok_line():
     assert h.compose_calls == [([YES], ["CALLER: Refund to the original card?"])]
     assert h.spoken == ["Yes, please."]
     assert h.fallbacks == []
-    assert h.events[0]["tool"] == "grok_compose"
-    assert h.events[0]["result"]["signals"] == [YES]
-    assert h.events[0]["result"]["spokenReply"] == "Yes, please."
+    assert h.events == [
+        {"type": "interpreted", "signs": ["Yes"], "text": "Yes, please.", "by": "grok"}
+    ]
 
 
 async def test_quick_burst_becomes_one_turn():
@@ -126,6 +126,59 @@ async def test_grok_unavailable_falls_back_to_mazed_with_every_sign():
     assert h.spoken == []
     assert h.fallbacks == [[NO, FOUR]]
     assert h.relay.pending == []
+
+
+async def test_fallback_tells_the_screen_mazed_phrased_it():
+    h = Harness([None])
+    h.relay.queue(NO)
+    h.relay.queue({"gesture": "Fingers_4", "meaning": ""})
+    h.relay.queue({"text": "Thursday"})
+    await h.relay.wait_idle()
+    assert h.events == [
+        {
+            "type": "interpreted",
+            "signs": ["No", "Fingers_4", "Thursday"],
+            "text": "No Fingers_4 Thursday",
+            "by": "percept",
+        }
+    ]
+
+
+async def test_stop_drops_pending_signs_and_nothing_is_spoken():
+    h = Harness([line("should never be said")])
+    h.relay.queue(NO)
+    h.relay.queue(FOUR)
+    assert h.relay.busy
+    h.relay.stop()
+    await h.relay.wait_idle()
+    assert h.relay.pending == [] and not h.relay.busy
+    assert h.started == 0
+    assert h.spoken == [] and h.fallbacks == [] and h.events == []
+
+
+async def test_stop_while_grok_is_writing_abandons_the_line():
+    h = Harness([line("should never be said")], compose_delay=0.3)
+    h.relay.queue(YES)
+    await asyncio.sleep(GATHER + 0.05)  # request in flight
+    assert h.started == 1 and h.relay.busy
+    h.relay.stop()
+    await h.relay.wait_idle()
+    assert h.spoken == [] and h.fallbacks == [] and h.events == []
+    # The next sign after Stop starts fresh, without the stopped ones.
+    h.replies = [line("Yes, that works.")]
+    h.relay.queue(YES)
+    await h.relay.wait_idle()
+    assert h.compose_calls[-1][0] == [YES]
+    assert h.spoken == ["Yes, that works."]
+
+
+async def test_busy_is_false_when_idle_and_after_speaking():
+    h = Harness([line("Yes.")])
+    assert not h.relay.busy
+    h.relay.queue(YES)
+    assert h.relay.busy
+    await h.relay.wait_idle()
+    assert not h.relay.busy
 
 
 async def test_grok_error_falls_back_to_mazed():
@@ -211,7 +264,8 @@ async def test_ui_event_still_sent_if_a_new_sign_arrives_during_publish():
     h.relay.queue(YES)
     await h.relay.wait_idle()
     assert h.spoken == ["No, sorry.", "Yes."]
-    assert [e["result"]["spokenReply"] for e in h.events] == ["No, sorry.", "Yes."]
+    assert [e["text"] for e in h.events] == ["No, sorry.", "Yes."]
+    assert all(e["type"] == "interpreted" and e["by"] == "grok" for e in h.events)
 
 
 async def test_if_mazed_rejects_the_line_the_signs_still_get_spoken():
@@ -234,6 +288,36 @@ async def test_caller_speech_updates_the_hint_and_nothing_is_spoken():
     assert h.spoken == [] and h.fallbacks == [] and h.compose_calls == []
     assert h.events[0]["tool"] == "grok_guidance"
     assert h.events[0]["result"]["guidanceForUser"] == "They asked for your name."
+
+
+async def test_hint_publishes_reply_options_and_detail_requests():
+    h = Harness(
+        guidance_replies=[
+            {
+                "guidanceForUser": "They need your name and date of birth.",
+                "suggestedReplies": ["Sure, one moment.", " ", 7, "Could you repeat that?", "Yes.", "Extra."],
+                "requestedDetails": ["full_name", "date_of_birth", "password", ["email"], "bank_pin"],
+            }
+        ]
+    )
+    h.relay.add_conversation_item("user", "Can I get your full name and date of birth?")
+    await h.relay.wait_idle()
+    assert h.spoken == [] and h.fallbacks == [] and h.compose_calls == []
+    by_type = {e["type"]: e for e in h.events}
+    assert by_type["reply_options"]["options"] == ["Sure, one moment.", "Could you repeat that?", "Yes."]
+    assert by_type["info_request"]["fields"] == ["full_name", "date_of_birth"]
+    assert by_type["tool_executed"]["result"]["guidanceForUser"].startswith("They need")
+
+
+async def test_hint_without_options_or_details_publishes_only_the_hint():
+    h = Harness(
+        guidance_replies=[
+            {"guidanceForUser": "They're checking.", "suggestedReplies": [], "requestedDetails": ["password"]}
+        ]
+    )
+    h.relay.add_conversation_item("user", "Let me just check that for you.")
+    await h.relay.wait_idle()
+    assert [e["type"] for e in h.events] == ["tool_executed"]
 
 
 async def test_unmute_lines_do_not_ask_for_a_hint():

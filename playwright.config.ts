@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = 3000;
+// PORT=3001 pnpm test:mobile runs against (or starts) a second dev server.
+const port = Number(process.env.PORT || 3000);
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
@@ -14,7 +15,7 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: "pnpm dev",
+    command: `pnpm exec next dev --turbopack -p ${port}`,
     url: baseURL,
     reuseExistingServer: true,
     timeout: 120_000,

@@ -88,6 +88,9 @@ export default function HomePage() {
     "agent" | "receptionist" | null
   >(null);
   const [agentSpeaking, setAgentSpeaking] = useState(false);
+  const [replyOptions, setReplyOptions] = useState<string[]>([]);
+  const [callSummary, setCallSummary] = useState<string | null>(null);
+  const [requestedDetails, setRequestedDetails] = useState<string[]>([]);
   const [showDemoLoader, setShowDemoLoader] = useState(true);
   const [demoPhase, setDemoPhase] = useState<DemoPhase>("idle");
   const [, setDemoStage] = useState("");
@@ -190,6 +193,20 @@ export default function HomePage() {
       } else if (event.type === "callee_left") {
         setLiveCaption("Caller disconnected.");
         setLiveCaptionSpeaker("agent");
+      } else if (event.type === "info_request") {
+        setRequestedDetails(event.fields ?? []);
+      } else if (event.type === "reply_options") {
+        setReplyOptions(event.options ?? []);
+      } else if (event.type === "interpreted" && event.text) {
+        setLiveCaption(
+          `${(event.signs ?? []).join(" · ")} → "${event.text}"${event.by === "grok" ? " · Grok" : ""}`
+        );
+        setLiveCaptionSpeaker("agent");
+      } else if (event.type === "stopped") {
+        setLiveCaption("Stopped.");
+        setLiveCaptionSpeaker("agent");
+        markAgentSpeaking(false);
+        return;
       }
       void refreshState();
     },
@@ -201,6 +218,38 @@ export default function HomePage() {
       stopDemoPlayback();
     };
   }, [stopDemoPlayback]);
+
+  // When a live call ends, Grok sums it up for the user.
+  const messagesRef = useRef(session.messages);
+  messagesRef.current = session.messages;
+  const prevPerceptStatusRef = useRef(percept.status);
+  useEffect(() => {
+    const was = prevPerceptStatusRef.current;
+    prevPerceptStatusRef.current = percept.status;
+    if (percept.status === "connected") {
+      setCallSummary(null);
+      setReplyOptions([]);
+      return;
+    }
+    if (was !== "connected" || percept.status !== "disconnected") return;
+    setReplyOptions([]);
+    setRequestedDetails([]);
+    const lines = messagesRef.current
+      .filter((m) => m.text.trim())
+      .map((m) => ({ speaker: m.speaker, text: m.text }));
+    if (lines.length < 2) return;
+    setCallSummary("Summarising the call…");
+    fetch("/api/summary", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lines }),
+    })
+      .then((r) => r.json())
+      .then((d: { summary?: string; error?: string }) =>
+        setCallSummary(d.summary ?? null)
+      )
+      .catch(() => setCallSummary(null));
+  }, [percept.status]);
 
   const isCallLive =
     percept.status === "connected" ||
@@ -625,6 +674,7 @@ export default function HomePage() {
       }
 
       if (percept.status === "connected") {
+        if (ev.gesture !== "Closed_Fist") setReplyOptions([]);
         await percept.sendSign(ev.gesture, ev.meaning);
         setSession((prev) => ({
           ...prev,
@@ -653,6 +703,7 @@ export default function HomePage() {
 
     if (percept.status === "connected") {
       if (!(await percept.sendWhisper(text))) return false;
+      setReplyOptions([]);
       setSession((prev) => ({
         ...prev,
         messages: [
@@ -858,6 +909,11 @@ export default function HomePage() {
             perceptCameraShared={percept.cameraShared}
             startCameraSignal={startCameraSignal}
             onSignTrigger={(ev: SignEvent) => void handleSignTrigger(ev)}
+            onSigningStart={() => {
+              if (percept.status === "connected") {
+                void percept.sendControl({ type: "signing_started" });
+              }
+            }}
             onSendWhisper={(text) => void handleUserWhisper(text)}
             onCameraSnap={(_imageBase64, prompt) => {
               if (percept.status === "connected") {
@@ -904,6 +960,10 @@ export default function HomePage() {
             onStartLiveCall={() => void startLiveCall()}
             onStartDemoCall={() => void startDemoCall()}
             onSendUserMessage={(text) => void handleUserWhisper(text)}
+            replyOptions={replyOptions}
+            callSummary={callSummary}
+            requestedDetails={requestedDetails}
+            onDismissDetails={() => setRequestedDetails([])}
             onSendReceptionistLine={(text) => {
               if (percept.status === "connecting") return;
               if (percept.status === "connected") {

@@ -227,8 +227,8 @@ export const LOADER_SIGNS: LoaderSign[] = [
   {
     key: "Closed_Fist",
     name: "Closed fist",
-    meaning: "Hold on",
-    caption: "A closed fist asks them to hold on or repeat that.",
+    meaning: "Stop",
+    caption: "A closed fist stops Unmute talking.",
     motion: "sway",
     pose: buildPose({
       thumb: THUMB_OVER_FINGERS,
