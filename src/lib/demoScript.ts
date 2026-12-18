@@ -1,4 +1,7 @@
-import { DEFAULT_CUSTOM_SIGNS } from "./presets";
+// A scripted incoming call: Anna from a doctor's practice books a check-up.
+// She asks one thing at a time and waits; signs, reply chips, the details card
+// and typing all answer her. Unmute speaks exactly what the user said.
+import OpenAI from "openai";
 import {
   addMessage,
   getSessionState,
@@ -8,7 +11,7 @@ import {
 } from "./store";
 import type { GestureKey, MessageTone, SessionState } from "./types";
 
-export type DemoStage = "greeting" | "discussing" | "agreed" | "ended";
+export type DemoStage = "confirm_name" | "how_are_you" | "offer_tuesday" | "offer_thursday" | "details" | "anything_else" | "open" | "ended";
 
 export interface DemoTurn {
   speaker: "receptionist" | "agent";
@@ -20,336 +23,252 @@ export interface DemoCallResponse {
   turns: DemoTurn[];
   guidance: string;
   suggestedSigns: GestureKey[];
+  replyOptions: string[];
+  requestedDetails: string[];
   tone: MessageTone;
   state: SessionState;
 }
 
-const DEFAULT_SIGNS: GestureKey[] = ["Thumb_Up", "Thumb_Down", "Closed_Fist"];
-
 interface DemoMemory {
   stage: DemoStage;
-  turnsCount: number;
+  slot: string;
+  gotName: boolean;
+  gotBirth: boolean;
+  nudged: boolean;
 }
+
+const YES_NO: GestureKey[] = ["Thumb_Up", "Thumb_Down"];
+
+// yes/no: what a thumbs up/down or nod/shake means as an answer to this question.
+const STEPS: Record<DemoStage, {
+  ask: (name: string, m: DemoMemory) => string;
+  guidance: string;
+  replies: string[];
+  details?: string[];
+  yes?: (name: string) => string;
+  no?: (name: string) => string;
+}> = {
+  confirm_name: {
+    ask: (name) => `Hello, this is Anna from Dr. Huber's practice. Am I speaking with ${name}?`,
+    yes: (name) => `Yes, this is ${name} speaking.`,
+    no: () => "No, sorry, wrong number.",
+    guidance: "The practice is checking who they're speaking with.",
+    replies: ["Yes, speaking", "Sorry, wrong number"],
+  },
+  how_are_you: {
+    ask: () => "How are you doing today?",
+    yes: () => "I'm good, thanks!",
+    no: () => "Not great, to be honest.",
+    guidance: "Anna asked how you are.",
+    replies: ["I am good, thanks", "Not great, to be honest"],
+  },
+  offer_tuesday: {
+    ask: () => "I'm calling about your check-up. We have a free slot on Tuesday at 3 pm. Does that work for you?",
+    yes: () => "Yes, Tuesday at 3 pm works for me.",
+    no: () => "No, Tuesday doesn't work for me.",
+    guidance: "Offered: Tuesday at 3 pm for your check-up.",
+    replies: ["Yes, that works", "No, that doesn't work", "Could you repeat that?"],
+  },
+  offer_thursday: {
+    ask: () => "How about Thursday at 10 in the morning instead?",
+    yes: () => "Yes, Thursday at 10 works.",
+    no: () => "No, Thursday doesn't work either.",
+    guidance: "New offer: Thursday at 10 am.",
+    replies: ["Yes, that works", "No, that doesn't work either", "Could you repeat that?"],
+  },
+  details: {
+    ask: (_, m) =>
+      m.gotName ? "And your date of birth?" : m.gotBirth ? "And your full name?" : "I just need your full name and date of birth for the file.",
+    guidance: "Anna needs your details for the booking.",
+    replies: [],
+    details: ["full_name", "date_of_birth"],
+  },
+  anything_else: {
+    ask: () => "Is there anything else I can help you with?",
+    yes: () => "Yes, I have one more question.",
+    no: () => "No, that's all. Thank you!",
+    guidance: "Anna is asking if there's anything else.",
+    replies: ["No, that's all. Thank you!", "Yes, one more question"],
+  },
+  open: {
+    ask: () => "Of course, what can I do for you?",
+    guidance: "Type or sign your question.",
+    replies: [],
+  },
+  ended: {
+    ask: () => "",
+    guidance: "Call ended. Press Demo Call to try again.",
+    replies: [],
+  },
+};
 
 const globalForDemo = globalThis as { __unmuteDemoCall?: DemoMemory };
 
-function getMemory(): DemoMemory | null {
-  const saved = globalForDemo.__unmuteDemoCall;
-  if (!saved) return null;
-  const state = getSessionState();
-  if (state.messages.length === 0 && !state.callActive) return null;
-  return saved;
+const name = () => getSessionState().userName.trim() || "Mike";
+
+type Intent = "stop" | "repeat" | "yes" | "no" | "bye" | "thanks" | "other";
+
+function intentOf(gesture: GestureKey | undefined, text: string): Intent {
+  const t = text.toLowerCase();
+  if (gesture === "Closed_Fist") return "stop";
+  if (/repeat|say that again|pardon|didn't (get|catch)/.test(t)) return "repeat";
+  if (gesture === "Thumb_Up" || gesture === "Head_Nod" || /^(yes|yeah|yep|sure|ok|okay|correct|speaking|that works|sounds good|perfect)\b/.test(t)) return "yes";
+  if (gesture === "Thumb_Down" || gesture === "Head_Shake" || /^(no|nope|not really|sorry,? wrong)\b|doesn't work|can't/.test(t)) return "no";
+  if (gesture === "ILoveYou" || /\b(bye|goodbye)\b/.test(t)) return "bye";
+  if (/\bthank/.test(t)) return "thanks";
+  return "other";
 }
 
-function getCallerName(): string {
-  return getSessionState().userName.trim() || "Mike";
-}
+/** What Anna says back, and where the call goes next. */
+function reply(m: DemoMemory, intent: Intent, text: string): { say: string; next: DemoStage } {
+  const t = text.toLowerCase();
+  const asked = /how are you/.test(t) ? "I'm well, thanks for asking! " : "";
+  if (intent === "stop") return { say: "Oh, sorry. Go ahead.", next: m.stage };
+  if (intent === "repeat") return { say: `Sure. ${STEPS[m.stage].ask(name(), m)}`, next: m.stage };
+  if (intent === "bye" && m.stage !== "anything_else") return { say: "Oh, okay! Talk soon, bye!", next: "ended" };
 
-function appendTurns(
-  turns: DemoTurn[],
-  agentTone: MessageTone = "neutral"
-): void {
-  for (const turn of turns) {
-    addMessage({
-      speaker: turn.speaker,
-      text: turn.text,
-      tone: turn.speaker === "receptionist" ? "question" : agentTone,
-    });
+  switch (m.stage) {
+    case "confirm_name":
+      if (intent === "no") return { say: `Oh, I'm sorry, I was looking for ${name()}. I must have the wrong number. Have a nice day!`, next: "ended" };
+      return asked ? { say: `Hi ${name()}! ${asked}`, next: "offer_tuesday" } : { say: `Lovely, hi ${name()}!`, next: "how_are_you" };
+    case "how_are_you":
+      return { say: asked + (intent === "no" || /not (great|good)|bad/.test(t) ? "Oh, sorry to hear that. Hopefully we can help." : "Glad to hear it."), next: "offer_tuesday" };
+    case "offer_tuesday":
+    case "offer_thursday": {
+      const slot = m.stage === "offer_tuesday" ? "Tuesday at 3 pm" : "Thursday at 10 am";
+      if (intent === "yes") {
+        m.slot = slot;
+        return { say: `Great, I'll put you down for ${slot}.`, next: "details" };
+      }
+      if (intent === "no")
+        return m.stage === "offer_tuesday"
+          ? { say: "No problem.", next: "offer_thursday" }
+          : { say: "Okay, I'll check with the doctor for more times and call you back.", next: "anything_else" };
+      return { say: `Sorry, was that a yes or a no for ${slot}?`, next: m.stage };
+    }
+    case "details": {
+      if (/name is|full name/.test(t)) m.gotName = true;
+      if (/birth|born|\d{1,2}[./ -]\d{1,2}[./ -]\d{2,4}|\b(19|20)\d{2}\b/.test(t)) m.gotBirth = true;
+      if (m.gotName && m.gotBirth) return { say: "Thank you, I've got that.", next: "anything_else" };
+      if (!m.gotName && !m.gotBirth) return { say: "Sorry, I didn't catch that.", next: "details" };
+      return { say: "Thanks.", next: "details" };
+    }
+    case "anything_else":
+      if (intent === "yes") return { say: "", next: "open" };
+      return { say: m.slot ? `Alright then, see you on ${m.slot}. Have a lovely day, bye-bye!` : "Alright, have a lovely day. Bye-bye!", next: "ended" };
+    case "open":
+      return { say: "Okay, I've noted that down and the doctor will get back to you about it.", next: "anything_else" };
+    default:
+      return { say: "", next: "ended" };
   }
 }
 
-export async function dialDemoCall(options?: {
-  userName?: string;
-  userEmail?: string;
-}): Promise<DemoCallResponse> {
-  const state = resetSessionState({
-    activeMode: "call",
-    targetBusiness: "Interactive Demo Call",
-    activeGoal: "Natural voice relay demo",
-    ...(options?.userName?.trim() ? { userName: options.userName.trim() } : {}),
-    ...(options?.userEmail?.trim()
-      ? { userEmail: options.userEmail.trim() }
-      : {}),
-  });
-  setSessionContext({ callActive: true });
-
-  const name = getCallerName();
-  const turns: DemoTurn[] = [
-    {
-      speaker: "receptionist",
-      text: "Hello! Thanks for calling — who am I speaking with?",
-    },
-    {
-      speaker: "agent",
-      text: `Hi there! I'm Unmute, speaking live on behalf of ${name}.`,
-    },
-    {
-      speaker: "receptionist",
-      text: `Great to speak with you, ${name}! Quick question — are we still on for meeting up today? You can show 1 for earlier or 2 for later.`,
-    },
-  ];
-
-  appendTurns(turns, "neutral");
-  const guidance =
-    "They asked if you're free today (1 for earlier, 2 for later). Respond with Yes, No, 1–5, Wait, Wave, Head Nod/Shake, or ASL words.";
-  updateGuidance(guidance, DEFAULT_SIGNS);
-  globalForDemo.__unmuteDemoCall = { stage: "greeting", turnsCount: 1 };
-
+function respond(m: DemoMemory, turns: DemoTurn[], next: DemoStage, ask: boolean): DemoCallResponse {
+  const moved = next !== m.stage;
+  m.stage = next;
+  m.nudged = moved ? false : m.nudged;
+  const step = STEPS[next];
+  if (ask && next !== "ended") turns.push({ speaker: "receptionist", text: step.ask(name(), m) });
+  const merged = turns.filter((t) => t.text);
+  for (const turn of merged) addMessage({ speaker: turn.speaker, text: turn.text, tone: turn.speaker === "receptionist" ? "question" : "neutral" });
+  const signs = next === "ended" || next === "details" || next === "open" ? [] : YES_NO;
+  updateGuidance(step.guidance, signs);
+  if (next === "ended") setSessionContext({ callActive: false });
+  const requestedDetails =
+    next === "details"
+      ? (step.details ?? []).filter(
+          (k) => !(k === "full_name" && m.gotName) && !(k === "birth_date" && m.gotBirth)
+        )
+      : (step.details ?? []);
   return {
-    stage: "greeting",
-    turns,
-    guidance,
-    suggestedSigns: DEFAULT_SIGNS,
-    tone: "question",
-    state,
-  };
-}
-
-function buildResult(
-  stage: DemoStage,
-  turns: DemoTurn[],
-  guidance: string,
-  suggestedSigns: GestureKey[],
-  tone: MessageTone
-): DemoCallResponse {
-  appendTurns(turns, tone);
-  updateGuidance(guidance, suggestedSigns);
-  if (stage === "ended") {
-    setSessionContext({ callActive: false });
-  }
-  const prev = globalForDemo.__unmuteDemoCall;
-  globalForDemo.__unmuteDemoCall = {
-    stage,
-    turnsCount: (prev?.turnsCount ?? 1) + 1,
-  };
-  return {
-    stage,
-    turns,
-    guidance,
-    suggestedSigns,
-    tone,
+    stage: next,
+    turns: merged,
+    guidance: step.guidance,
+    suggestedSigns: signs,
+    replyOptions: step.replies,
+    requestedDetails,
+    tone: next === "ended" ? "confirmed" : "question",
     state: getSessionState(),
   };
 }
 
-export async function signalDemoCall(input: {
-  gesture?: GestureKey;
-  text?: string;
-}): Promise<DemoCallResponse> {
-  const mem = getMemory();
-  if (!mem) {
-    throw new Error("Dial the demo call first.");
-  }
-
-  const gesture = input.gesture;
-  const rawText = input.text?.trim() || "";
-  if (!gesture && !rawText) {
-    throw new Error("Provide a gesture or a phrase.");
-  }
-
-  const signLabel = gesture ? DEFAULT_CUSTOM_SIGNS[gesture] : rawText;
-  addMessage({
-    speaker: "user_sign",
-    text: rawText || signLabel,
-    tone: "neutral",
-    gesture,
+export async function dialDemoCall(options?: { userName?: string; userEmail?: string }): Promise<DemoCallResponse> {
+  resetSessionState({
+    activeMode: "call",
+    targetBusiness: "Dr. Huber's practice",
+    activeGoal: "Incoming call: book a check-up",
+    ...(options?.userName?.trim() ? { userName: options.userName.trim() } : {}),
+    ...(options?.userEmail?.trim() ? { userEmail: options.userEmail.trim() } : {}),
   });
+  setSessionContext({ callActive: true });
+  const m: DemoMemory = { stage: "confirm_name", slot: "", gotName: false, gotBirth: false, nudged: false };
+  globalForDemo.__unmuteDemoCall = m;
+  return respond(m, [], "confirm_name", true);
+}
 
-  const name = getCallerName();
-  const lower = rawText.toLowerCase();
+function memory(): DemoMemory {
+  const m = globalForDemo.__unmuteDemoCall;
+  if (!m || m.stage === "ended") throw new Error("Dial the demo call first.");
+  return m;
+}
 
-  if (gesture === "Closed_Fist" || /\b(wait|hold|repeat|slow)\b/i.test(lower)) {
-    return buildResult(
-      mem.stage,
-      [
-        {
-          speaker: "agent",
-          text: `One second please — ${name} is checking that and asks if you could hold on just a moment.`,
-        },
-        {
-          speaker: "receptionist",
-          text: "No rush at all! Take your time, I'm right here whenever you're ready.",
-        },
-      ],
-      "Caller is holding for you. Sign Yes, No, 1–5, or send an ASL phrase when ready.",
-      DEFAULT_SIGNS,
-      "neutral"
+/** A sign or a few signed words: Grok says what they mean as an answer to the question. */
+async function grokSays(question: string, signed: string): Promise<string | null> {
+  const apiKey = process.env.XAI_API_KEY?.trim();
+  if (!apiKey) return null;
+  try {
+    const client = new OpenAI({ apiKey, baseURL: process.env.XAI_BASE_URL?.trim() || "https://api.x.ai/v1" });
+    const res = await client.chat.completions.create(
+      {
+        model: process.env.XAI_MODEL?.trim() || "grok-4.7",
+        temperature: 0.2,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You speak on a phone call for a deaf person who answers in sign language. Turn their signs into the one short, " +
+              "natural first-person sentence they mean, as an answer to the other person's last line. Stay faithful: add no facts. " +
+              "A thumbs up or nod is yes, a thumbs down or shake is no. Output only the sentence.",
+          },
+          { role: "user", content: `Other person: "${question}"\nThey signed: ${signed}` },
+        ],
+      },
+      { timeout: 4000, maxRetries: 0 },
     );
+    return res.choices[0]?.message?.content?.trim().replace(/^"|"$/g, "") || null;
+  } catch {
+    return null; // the scripted phrase covers it
   }
+}
 
-  const isExplicitGoodbye =
-    gesture === "ILoveYou" ||
-    (gesture !== "Open_Palm" &&
-      /\b(bye|goodbye|see you|hang up)\b/i.test(lower)) ||
-    (gesture === "Open_Palm" &&
-      (mem.stage === "agreed" || mem.turnsCount >= 4));
+export async function signalDemoCall(input: { gesture?: GestureKey; text?: string }): Promise<DemoCallResponse> {
+  const m = memory();
+  const text = input.text?.trim() || "";
+  if (!input.gesture && !text) throw new Error("Provide a gesture or a phrase.");
 
-  if (isExplicitGoodbye) {
-    return buildResult(
-      "ended",
-      [
-        {
-          speaker: "agent",
-          text: `${name} is waving goodbye and says thank you so much for chatting! Have a great day.`,
-        },
-        {
-          speaker: "receptionist",
-          text: `Thank you too, ${name}! Talk soon, goodbye!`,
-        },
-      ],
-      "Call ended cleanly. Click Demo a Call anytime to run again.",
-      [],
-      "confirmed"
-    );
+  addMessage({ speaker: "user_sign", text, tone: "neutral", gesture: input.gesture });
+  const intent = intentOf(input.gesture, text);
+  // A sign or a short signed phrase is read as an answer to what Anna just asked;
+  // typed sentences and the details card are spoken as they are.
+  let spoken = text;
+  const signed = Boolean(input.gesture) || text.split(/\s+/).length <= 3;
+  if (signed && intent !== "stop" && intent !== "repeat") {
+    const step = STEPS[m.stage];
+    spoken = (intent === "yes" ? step.yes?.(name()) : intent === "no" ? step.no?.(name()) : undefined) ?? text;
+    spoken = (await grokSays(step.ask(name(), m), text || String(input.gesture))) ?? spoken;
   }
+  const { say, next } = reply(m, intent, text);
+  // Stop only silences.
+  const turns: DemoTurn[] = intent === "stop" ? [] : [{ speaker: "agent", text: spoken }];
+  turns.push({ speaker: "receptionist", text: say });
+  const askAgain = intent !== "stop" && intent !== "repeat" && (next !== m.stage || m.stage === "details");
+  return respond(m, turns, next, askAgain);
+}
 
-  if (gesture === "Open_Palm") {
-    return buildResult(
-      "discussing",
-      [
-        {
-          speaker: "agent",
-          text: `${name} says hi and is waving hello!`,
-        },
-        {
-          speaker: "receptionist",
-          text: `Hey ${name}! Good to connect with you — does option 1 or 2 work better for you?`,
-        },
-      ],
-      "Greeted them! Show Yes, No, 1–5, or nod/shake your head to answer.",
-      ["Thumb_Up", "Fingers_1", "Fingers_2"],
-      "question"
-    );
-  }
-
-  if (gesture === "Victory" || /\bthank/i.test(lower)) {
-    return buildResult(
-      mem.stage,
-      [
-        {
-          speaker: "agent",
-          text: `${name} says thank you very much!`,
-        },
-        {
-          speaker: "receptionist",
-          text: "You're very welcome! Anything else you want to add before we wrap up?",
-        },
-      ],
-      "Thanked them. Wave goodbye or nod to wrap up.",
-      ["Open_Palm", "Thumb_Up", "Head_Nod"],
-      "confirmed"
-    );
-  }
-
-  if (
-    gesture === "Thumb_Down" ||
-    gesture === "Head_Shake" ||
-    /\b(no|nope|not today|can't|cant|different)\b/i.test(lower)
-  ) {
-    return buildResult(
-      "discussing",
-      [
-        {
-          speaker: "agent",
-          text: `Actually, ${name} says no to that option — could we try another time or talk through an alternative?`,
-        },
-        {
-          speaker: "receptionist",
-          text: "Totally fine! Pick a number 1 to 5 that works best, or let me know what you'd prefer.",
-        },
-      ],
-      "They asked for another option — show 1–5, type/sign an ASL phrase, or nod Yes.",
-      ["Fingers_1", "Fingers_2", "Fingers_3"],
-      "question"
-    );
-  }
-
-  // A typed "1" to "5" (or "option 2") answers like the finger gesture, which is off in a call.
-  const typedNumber = !gesture ? lower.match(/^(?:option\s*)?([1-5])$/)?.[1] : undefined;
-  if (
-    typedNumber ||
-    gesture === "Fingers_1" ||
-    gesture === "Fingers_2" ||
-    gesture === "Fingers_3" ||
-    gesture === "Fingers_4" ||
-    gesture === "Fingers_5" ||
-    gesture === "Pointing_Up"
-  ) {
-    const num =
-      typedNumber ??
-      (gesture === "Fingers_1" || gesture === "Pointing_Up"
-        ? "1"
-        : gesture === "Fingers_2"
-          ? "2"
-          : gesture === "Fingers_3"
-            ? "3"
-            : gesture === "Fingers_4"
-              ? "4"
-              : "5");
-    return buildResult(
-      "agreed",
-      [
-        {
-          speaker: "agent",
-          text: `${name} would like option ${num}, please!`,
-        },
-        {
-          speaker: "receptionist",
-          text: `Option ${num} works great on my end! Should we lock that in?`,
-        },
-      ],
-      `They confirmed option ${num} works — nod Yes / thumbs up to confirm, or Wave to say goodbye.`,
-      ["Thumb_Up", "Head_Nod", "Open_Palm"],
-      "confirmed"
-    );
-  }
-
-  if (
-    gesture === "Thumb_Up" ||
-    gesture === "Head_Nod" ||
-    /^(yes|yeah|yep|sounds good|ok|okay)\b/i.test(lower)
-  ) {
-    return buildResult(
-      "agreed",
-      [
-        {
-          speaker: "agent",
-          text: `Yes, ${name} confirms that sounds great!`,
-        },
-        {
-          speaker: "receptionist",
-          text: `Awesome, we're all set then! Let me know if you need anything else, ${name}.`,
-        },
-      ],
-      "Agreed! Wave goodbye or sign Thanks to wrap up the call.",
-      ["Open_Palm", "Victory"],
-      "confirmed"
-    );
-  }
-
-  // ASL phrases or custom whispers ("Hi", "How are you", "I am good", etc.)
-  const isGreeting = /\b(hi|hello|how are you|good morning|good afternoon)\b/i.test(
-    lower
-  );
-  const isFeelingGood = /\b(i am good|i'm good|doing well|great)\b/i.test(lower);
-
-  const agentLine = rawText
-    ? `${name} says: "${rawText}".`
-    : `${name} signaled: ${signLabel}.`;
-  const callerLine = isGreeting
-    ? `Hi ${name}! I'm doing well, thanks for asking — how are you doing today?`
-    : isFeelingGood
-      ? "Glad to hear it! So does today still work for you — yes or no?"
-      : "Got it, thanks for letting me know! Does that work for you — yes or no?";
-
-  return buildResult(
-    "discussing",
-    [
-      { speaker: "agent", text: agentLine },
-      { speaker: "receptionist", text: callerLine },
-    ],
-    "Message relayed! Respond with Yes, No, Head Nod/Shake, or another ASL phrase.",
-    ["Thumb_Up", "Thumb_Down", "Open_Palm"],
-    "neutral"
-  );
+/** The user went quiet: Anna checks in once per question, like a real person would. */
+export async function nudgeDemoCall(): Promise<DemoCallResponse | null> {
+  const m = memory();
+  if (m.nudged) return null;
+  m.nudged = true;
+  return respond(m, [{ speaker: "receptionist", text: "Hello? Are you still there? Take your time." }], m.stage, false);
 }

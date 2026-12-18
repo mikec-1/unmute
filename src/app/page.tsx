@@ -15,6 +15,12 @@ import {
   type ProductTab,
 } from "@/components/CallPanel";
 import { DemoLoadingScreen } from "@/components/DemoLoadingScreen";
+import {
+  DetailsRequestCard,
+  ProfileButton,
+  ProfileSheet,
+  useMyDetails,
+} from "@/components/MyDetails";
 import { SignCamera } from "@/components/SignCamera";
 import {
   playConnectChime,
@@ -58,6 +64,8 @@ interface DemoCallApiResponse {
   turns: DemoTurn[];
   guidance: string;
   suggestedSigns: GestureKey[];
+  replyOptions?: string[];
+  requestedDetails?: string[];
   tone: MessageTone;
   state: SessionState;
   error?: string;
@@ -112,6 +120,12 @@ export default function HomePage() {
   const [replyOptions, setReplyOptions] = useState<string[]>([]);
   const [callSummary, setCallSummary] = useState<string | null>(null);
   const [requestedDetails, setRequestedDetails] = useState<string[]>([]);
+  const myDetails = useMyDetails();
+  const [profileOpen, setProfileOpen] = useState(false);
+  // Anna greets the demo user by first name.
+  const firstName =
+    myDetails.details.full_name?.trim().split(/\s+/)[0] || session.userName;
+  const userEmail = myDetails.details.email?.trim() || session.userEmail;
   const [showDemoLoader, setShowDemoLoader] = useState(true);
   const [demoPhase, setDemoPhase] = useState<DemoPhase>("idle");
   const [, setDemoStage] = useState("");
@@ -121,6 +135,10 @@ export default function HomePage() {
   const ringtoneStopRef = useRef<(() => void) | null>(null);
   const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const demoRunIdRef = useRef(0);
+  // The demo caller checks in once if the user stays quiet this long.
+  const DEMO_NUDGE_MS = 30000;
+  const nudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nudgeDemoRef = useRef<() => void>(() => {});
 
   const markAgentSpeaking = useCallback((active: boolean, holdMs = 2800) => {
     if (speakingClearRef.current) {
@@ -139,6 +157,10 @@ export default function HomePage() {
   }, []);
 
   const stopDemoPlayback = useCallback(() => {
+    if (nudgeTimerRef.current) {
+      clearTimeout(nudgeTimerRef.current);
+      nudgeTimerRef.current = null;
+    }
     if (ringTimerRef.current) {
       clearTimeout(ringTimerRef.current);
       ringTimerRef.current = null;
@@ -335,6 +357,8 @@ export default function HomePage() {
     stopDemoPlayback();
     setDemoPhase("idle");
     setDemoStage("");
+    setReplyOptions([]);
+    setRequestedDetails([]);
     setLiveCaption(null);
     setLiveCaptionSpeaker(null);
     markAgentSpeaking(false);
@@ -360,7 +384,8 @@ export default function HomePage() {
       runId: number,
       turns: DemoTurn[],
       finalState: SessionState,
-      finalStage: string
+      finalStage: string,
+      next?: Partial<DemoCallApiResponse>
     ) => {
       const baseCount = Math.max(0, finalState.messages.length - turns.length);
       setSession({
@@ -388,8 +413,16 @@ export default function HomePage() {
           demoCancelRef.current = null;
           markAgentSpeaking(false);
           setSession(finalState);
+          // Answers show up once the caller has finished talking.
+          setReplyOptions(next?.replyOptions ?? []);
+          setRequestedDetails(next?.requestedDetails ?? []);
           if (finalStage === "ended") {
             setDemoPhase("ended");
+          } else {
+            nudgeTimerRef.current = setTimeout(
+              () => nudgeDemoRef.current(),
+              DEMO_NUDGE_MS
+            );
           }
         },
       });
@@ -435,8 +468,8 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "dial",
-          userName: session.userName,
-          userEmail: session.userEmail,
+          userName: firstName,
+          userEmail,
         }),
       });
       const minRingWait = new Promise<void>((resolve) => {
@@ -467,7 +500,8 @@ export default function HomePage() {
         runId,
         data.turns,
         data.state,
-        data.stage || "greeting"
+        data.stage || "greeting",
+        data
       );
     } catch (err) {
       if (demoRunIdRef.current !== runId) return;
@@ -482,8 +516,8 @@ export default function HomePage() {
   }, [
     percept,
     playDemoTurnsProgressively,
-    session.userEmail,
-    session.userName,
+    userEmail,
+    firstName,
     stopDemoPlayback,
   ]);
 
@@ -492,6 +526,8 @@ export default function HomePage() {
       if (demoPhase !== "connected") return;
       const runId = demoRunIdRef.current;
       stopDemoPlayback();
+      setReplyOptions([]);
+      setRequestedDetails([]);
       setBusy(true);
       setErrorBanner(null);
 
@@ -532,7 +568,8 @@ export default function HomePage() {
           runId,
           data.turns,
           data.state,
-          data.stage || ""
+          data.stage || "",
+          data
         );
       } catch (err) {
         if (demoRunIdRef.current !== runId) return;
@@ -547,6 +584,28 @@ export default function HomePage() {
     },
     [demoPhase, playDemoTurnsProgressively, stopDemoPlayback]
   );
+
+  nudgeDemoRef.current = async () => {
+    const runId = demoRunIdRef.current;
+    const res = await fetch("/api/demo-call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "nudge" }),
+    }).catch(() => null);
+    const data = (await res?.json().catch(() => ({}))) as
+      | Partial<DemoCallApiResponse>
+      | undefined;
+    if (demoRunIdRef.current !== runId || !data?.state || !data.turns?.length) {
+      return;
+    }
+    playDemoTurnsProgressively(
+      runId,
+      data.turns,
+      data.state,
+      data.stage || "",
+      data
+    );
+  };
 
   const startLiveCall = useCallback(async () => {
     if (
@@ -588,8 +647,8 @@ export default function HomePage() {
       mode: "call",
       targetBusiness: cleanTarget,
       goal,
-      userName: session.userName,
-      userEmail: session.userEmail,
+      userName: firstName,
+      userEmail,
       publishCamera: false,
       callKind: "live",
       listenIdentity: "receptionist",
@@ -599,8 +658,8 @@ export default function HomePage() {
     endDemoCall,
     goal,
     percept,
-    session.userEmail,
-    session.userName,
+    userEmail,
+    firstName,
     targetBusiness,
   ]);
 
@@ -620,8 +679,8 @@ export default function HomePage() {
         mode: "vision",
         targetBusiness,
         goal,
-        userName: session.userName,
-        userEmail: session.userEmail,
+        userName: firstName,
+        userEmail,
         publishCamera: true,
         callKind: "demo",
         startMicMuted: false,
@@ -631,8 +690,8 @@ export default function HomePage() {
     endDemoCall,
     goal,
     percept,
-    session.userEmail,
-    session.userName,
+    userEmail,
+    firstName,
     targetBusiness,
   ]);
 
@@ -665,7 +724,13 @@ export default function HomePage() {
 
     setActiveTab(nextTab);
     // A finished demo leaves its title in the session; the Live tab shows its own.
-    if (nextTab === "live" && targetBusiness === "Interactive Demo Call") setTargetBusiness("Live Call");
+    if (
+      nextTab === "live" &&
+      (targetBusiness === "Interactive Demo Call" ||
+        targetBusiness === "Dr. Huber's practice")
+    ) {
+      setTargetBusiness("Live Call");
+    }
     const nextMode: AppMode = nextTab === "vision" ? "vision" : "call";
     setMode(nextMode);
     setErrorBanner(null);
@@ -910,8 +975,22 @@ export default function HomePage() {
               </>
             )}
           </button>
+
+          <ProfileButton
+            details={myDetails.details}
+            onClick={() => setProfileOpen(true)}
+          />
         </div>
       </header>
+
+      {profileOpen && (
+        <ProfileSheet
+          details={myDetails.details}
+          onChange={myDetails.update}
+          onReset={myDetails.reset}
+          onClose={() => setProfileOpen(false)}
+        />
+      )}
 
       {errorBanner && (
         <div className="border-b border-[var(--ink)] bg-[var(--ink)] px-5 py-2 text-xs text-white">
@@ -921,7 +1000,17 @@ export default function HomePage() {
       )}
 
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
-        <div className="apple-pane flex min-h-[56vh] flex-col overflow-hidden lg:col-span-9 lg:min-h-0">
+        <div className="apple-pane relative flex min-h-[56vh] flex-col overflow-hidden lg:col-span-9 lg:min-h-0">
+          {requestedDetails.length > 0 && (
+            <DetailsRequestCard
+              key={requestedDetails.join()}
+              fields={requestedDetails}
+              details={myDetails.details}
+              busy={busy}
+              onShare={(text) => void handleUserWhisper(text)}
+              onDismiss={() => setRequestedDetails([])}
+            />
+          )}
           <SignCamera
             connected={
               percept.status === "connected" || demoPhase === "connected"
@@ -973,7 +1062,7 @@ export default function HomePage() {
           <CallPanel
             activeTab={activeTab}
             demoPhase={demoPhase}
-            callerName={session.userName}
+            callerName={firstName}
             targetBusiness={targetBusiness}
             goal={goal}
             callActive={session.callActive}
@@ -989,8 +1078,6 @@ export default function HomePage() {
             onSendUserMessage={(text) => void handleUserWhisper(text)}
             replyOptions={replyOptions}
             callSummary={callSummary}
-            requestedDetails={requestedDetails}
-            onDismissDetails={() => setRequestedDetails([])}
             onSendReceptionistLine={(text) => {
               if (percept.status === "connecting") return;
               if (percept.status === "connected") {

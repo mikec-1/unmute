@@ -80,10 +80,12 @@ interface SignCameraProps {
 }
 
 // The team recognises only the trained signs in data/signs. The ready-made shortcut gestures
-// (thumbs, numbers, wave, head nod) stay in the code for the camera setup and are off in a call.
+// (numbers, wave) stay in the code for the camera setup and are off in a call.
 const SHORTCUTS_ENABLED = false;
 // Head nod = Yes and head shake = No stay on in a call, only while no hand is in view.
 const HEAD_YES_NO = true;
+// Three universal quick-control hand gestures stay on during calls alongside trained signs.
+const CALL_HAND_SIGNS = new Set<GestureKey>(["Thumb_Up", "Thumb_Down", "Closed_Fist"]);
 const HOLD_DURATION_MS = 950;
 const COOLDOWN_MS = 2600;
 const HOLD_GRACE_MS = 260;
@@ -113,7 +115,7 @@ const INTENT_KEYS: Array<{
 }> = [
   { key: "Thumb_Up", label: "Yes", Icon: Check },
   { key: "Thumb_Down", label: "No", Icon: X },
-  { key: "Closed_Fist", label: "Wait", Icon: Pause },
+  { key: "Closed_Fist", label: "Stop", Icon: Pause },
   { key: "Open_Palm", label: "Wave", Icon: Hand },
 ];
 
@@ -133,7 +135,7 @@ const CLEAN_LABELS: Record<GestureKey, string> = {
   Thumb_Up: "Yes",
   Thumb_Down: "No",
   Open_Palm: "Wave",
-  Closed_Fist: "Wait",
+  Closed_Fist: "Stop",
   Pointing_Up: "1",
   Victory: "Thanks",
   ILoveYou: "Bye",
@@ -905,7 +907,7 @@ export function SignCamera({
   useEffect(() => {
     // Run during call mode, and also while camera setup is active (any mode)
     if (!cameraOn || (mode !== "call" && !setupActive)) return;
-    if (!setupActive && !SHORTCUTS_ENABLED) {
+    if (!setupActive && !SHORTCUTS_ENABLED && CALL_HAND_SIGNS.size === 0) {
       holdStateRef.current = {
         gesture: null,
         startedAt: 0,
@@ -992,7 +994,7 @@ export function SignCamera({
           video &&
           recognizer &&
           video.readyState >= 2 &&
-          (setupActive || SHORTCUTS_ENABLED || HEAD_YES_NO)
+          (setupActive || SHORTCUTS_ENABLED || HEAD_YES_NO || CALL_HAND_SIGNS.size > 0)
         ) {
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
@@ -1017,7 +1019,13 @@ export function SignCamera({
               handedness
             );
 
-            if (!SHORTCUTS_ENABLED && !setupActiveRef.current) detected = null;
+            if (
+              !SHORTCUTS_ENABLED &&
+              !setupActiveRef.current &&
+              (recordingRef.current || !detected || !CALL_HAND_SIGNS.has(detected))
+            ) {
+              detected = null;
+            }
 
             if (setupActiveRef.current) {
               setupSceneTickRef.current += 1;
@@ -1354,13 +1362,15 @@ export function SignCamera({
                   } else if (hs.gesture === stableDetected) {
                     hs.lastSeenAt = now;
                     const elapsed = now - hs.startedAt;
+                    const holdTargetMs =
+                      stableDetected === "Closed_Fist" ? 600 : HOLD_DURATION_MS;
                     const pct = Math.min(
                       100,
-                      (elapsed / HOLD_DURATION_MS) * 100
+                      (elapsed / holdTargetMs) * 100
                     );
                     setHoldProgress(pct);
 
-                    if (elapsed >= HOLD_DURATION_MS) {
+                    if (elapsed >= holdTargetMs) {
                       hs.lastFiredAt = now;
                       hs.gesture = null;
                       hs.lastSeenAt = 0;
@@ -1370,6 +1380,17 @@ export function SignCamera({
                       const meaning =
                         customSignsRef.current[stableDetected] ||
                         GESTURE_META[stableDetected].shortLabel;
+                      const seenId = Date.now();
+                      setSignSeen({
+                        label: CLEAN_LABELS[stableDetected],
+                        detail: meaning,
+                        percent: Math.round((topGesture?.score ?? 0.92) * 100),
+                        id: seenId,
+                      });
+                      setTimeout(
+                        () => setSignSeen((s) => (s?.id === seenId ? null : s)),
+                        2400
+                      );
                       setRelayedToast({
                         label: CLEAN_LABELS[stableDetected],
                         id: Date.now(),
@@ -1484,7 +1505,7 @@ export function SignCamera({
               detail: signSeen.detail,
               percent: signSeen.percent,
             }
-          : SHORTCUTS_ENABLED && liveGesture
+          : liveGesture && (SHORTCUTS_ENABLED || CALL_HAND_SIGNS.has(liveGesture))
             ? {
                 label: CLEAN_LABELS[liveGesture],
                 detail: customSigns[liveGesture] || "Recognition confidence",

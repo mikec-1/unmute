@@ -18,7 +18,6 @@ import {
   VolumeX,
 } from "lucide-react";
 import { CallInviteCard } from "@/components/CallInviteCard";
-import { DetailsRequestCard, MyDetailsEditor, useMyDetails } from "@/components/MyDetails";
 import type { CallMessage, GestureKey } from "@/lib/types";
 import type { PerceptStatus } from "@/lib/useLiveKitPercept";
 
@@ -45,9 +44,6 @@ interface CallPanelProps {
   replyOptions?: string[];
   /** Grok's summary of the call that just ended. */
   callSummary?: string | null;
-  /** Personal details the caller just asked for (agent's info_request). */
-  requestedDetails?: string[];
-  onDismissDetails?: () => void;
   onStartLiveCall: () => void;
   onStartDemoCall: () => void;
   perceptStatus: PerceptStatus;
@@ -70,7 +66,7 @@ const CLEAN_SIGN_NAMES: Record<GestureKey, string> = {
   Thumb_Up: "Yes",
   Thumb_Down: "No",
   Open_Palm: "Wave",
-  Closed_Fist: "Wait",
+  Closed_Fist: "Stop",
   Pointing_Up: "1",
   Victory: "Thanks",
   ILoveYou: "Bye",
@@ -101,8 +97,6 @@ export function CallPanel({
   onSendUserMessage,
   replyOptions = [],
   callSummary = null,
-  requestedDetails = [],
-  onDismissDetails = () => {},
   onStartLiveCall,
   onStartDemoCall,
   perceptStatus,
@@ -123,7 +117,6 @@ export function CallPanel({
   const [receptionistInput, setReceptionistInput] = useState("");
   const [userInput, setUserInput] = useState("");
   const [showGoalEditor, setShowGoalEditor] = useState(false);
-  const [myDetails, setMyDetail] = useMyDetails();
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -177,7 +170,7 @@ export function CallPanel({
 
   const headingTitle =
     activeTab === "demo"
-      ? "Interactive Demo Call"
+      ? demoPhase === "idle" ? "Demo Call" : "Anna · Dr. Huber's practice"
       : activeTab === "vision"
         ? "Vision Assist"
         : targetBusiness.trim() || "Live Call";
@@ -470,7 +463,6 @@ export function CallPanel({
                   Opens a live Percept-1 voice room with a QR code &amp; link so someone can answer on their phone or a second tab. Toggle{" "}
                   <strong>Share Cam</strong> anytime mid-call to show Unmute objects or text.
                 </p>
-                <MyDetailsEditor details={myDetails} onChange={setMyDetail} />
               </div>
             ) : activeTab === "demo" ? (
               <div className="border border-[var(--hairline)] bg-[var(--canvas)] p-4">
@@ -578,17 +570,6 @@ export function CallPanel({
 
         <div ref={bottomRef} />
       </div>
-
-      {isLive && requestedDetails.length > 0 && (
-        <DetailsRequestCard
-          key={requestedDetails.join()}
-          fields={requestedDetails}
-          details={myDetails}
-          busy={busy}
-          onShare={onSendUserMessage}
-          onDismiss={onDismissDetails}
-        />
-      )}
 
       {isLive && replyOptions.length > 0 && (
         <div className="flex flex-wrap gap-1.5 border-t border-[var(--hairline)] px-4 pt-2" aria-label="Suggested replies">

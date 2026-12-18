@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { dialDemoCall, signalDemoCall } from "@/lib/demoScript";
+import { dialDemoCall, nudgeDemoCall, signalDemoCall } from "@/lib/demoScript";
 import type { GestureKey } from "@/lib/types";
 
 const GESTURES = new Set<GestureKey>([
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     text?: unknown;
   } | null;
 
-  if (!body || (body.action !== "dial" && body.action !== "user_signal")) {
+  if (!body || !["dial", "user_signal", "nudge"].includes(body.action as string)) {
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }
 
@@ -43,6 +43,10 @@ export async function POST(request: Request) {
         userEmail: typeof body.userEmail === "string" ? body.userEmail : undefined,
       });
       return NextResponse.json(result);
+    }
+
+    if (body.action === "nudge") {
+      return NextResponse.json((await nudgeDemoCall()) ?? { turns: [] });
     }
 
     if (body.gesture !== undefined && body.gesture !== null && !isGesture(body.gesture)) {
