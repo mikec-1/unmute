@@ -66,12 +66,14 @@ try {
   await btn('hello').waitFor();
   const draft=page.getByPlaceholder('Choose words above or type here');
   assert.equal(await draft.inputValue(),'');
+  assert.equal(await page.locator('video + canvas').count(),1,'tracking overlay is shown while the camera runs');
   await btn('hello').click();
   assert.equal(await draft.inputValue(),'hello');
   await draft.fill('Hello, can we talk tomorrow?');
   assert.equal(await btn('Send to agent').isDisabled(),true);
   await btn('Stop').click();
   assert.equal(await draft.inputValue(),'Hello, can we talk tomorrow?');
+  assert.equal(await page.locator('video + canvas').count(),0,'tracking overlay is removed with the camera');
   // Teach "Hi" from three replayed takes, then the same sign must come back as "Hi".
   await page.getByText('Teach signs').click();
   for (const label of ['Hi 0/3','Hi 1/3','Hi 2/3']) {

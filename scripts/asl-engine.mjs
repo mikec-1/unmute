@@ -3,6 +3,32 @@ import { ModelClient } from './src/ml/model-client';
 import { TrackerClient } from './src/ml/tracker-client';
 import { Recognizer } from './src/ml/recognizer';
 import { matchGesture } from './src/ml/prototypes';
+import { drawLandmarks } from './src/lib/overlay';
+
+/** A canvas laid over the video that shows what the tracker sees. Returns {draw, remove}. */
+function overlay(video) {
+  const canvas = document.createElement('canvas');
+  // Same classes as the video, so the mirror and the crop match it exactly.
+  canvas.className = video.className;
+  canvas.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:1';
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  video.after(canvas);
+  const ctx = canvas.getContext('2d');
+  return {
+    draw(frame) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      // Faint dots: all 543 tracked points. Most of the face is tracked but not used by the model.
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      for (let i = 0; i < frame.length; i += 3) {
+        if (Number.isFinite(frame[i])) ctx.fillRect(frame[i] * canvas.width - 1, frame[i + 1] * canvas.height - 1, 2, 2);
+      }
+      // Bright lines and dots: the hands, upper body and lips the model reads.
+      drawLandmarks(ctx, frame, undefined, {clear: false});
+    },
+    remove: () => canvas.remove(),
+  };
+}
 
 let teach; // upstream thresholds for taught signs, set once the model has loaded
 
@@ -25,7 +51,8 @@ export async function start(video, report, signal, vocab = []) {
     meta.calibration = {...meta.calibration, notSureBelow: 0.5};
   }
   let tracker;
-  const dispose = () => { tracker?.dispose(); client.dispose(); };
+  const points = overlay(video);
+  const dispose = () => { points.remove(); tracker?.dispose(); client.dispose(); };
   if (signal.aborted) return dispose();
   try {
     tracker = await TrackerClient.create(meta.featureSet);
@@ -44,7 +71,7 @@ export async function start(video, report, signal, vocab = []) {
     });
     signal.addEventListener('abort', () => {recognizer.reset(); dispose();}, {once:true});
     report('ready');
-    tracker.start(video, frame => recognizer.push(frame));
+    tracker.start(video, frame => { points.draw(frame.frame); recognizer.push(frame); });
   } catch (error) {
     dispose();
     throw error;
