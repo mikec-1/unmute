@@ -850,8 +850,8 @@ export default function HomePage() {
         </div>
       )}
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 lg:overflow-hidden">
-        <div className="flex min-h-[72vh] flex-col border-b border-[var(--hairline)] lg:col-span-9 lg:min-h-0 lg:border-b-0 lg:border-r lg:overflow-hidden">
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12 lg:overflow-hidden">
+        <div className="apple-pane flex min-h-[72vh] flex-col overflow-hidden lg:col-span-9 lg:min-h-0">
           <SignCamera
             connected={
               percept.status === "connected" || demoPhase === "connected"
@@ -894,7 +894,7 @@ export default function HomePage() {
           />
         </div>
 
-        <div className="flex min-h-0 flex-col lg:col-span-3 lg:overflow-hidden">
+        <div className="apple-pane flex min-h-0 flex-col overflow-hidden lg:col-span-3">
           <CallPanel
             activeTab={activeTab}
             demoPhase={demoPhase}
