@@ -408,9 +408,9 @@ export default function HomePage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--canvas)] text-[var(--ink)] lg:h-dvh lg:overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[var(--panel)] px-4 py-2.5 sm:px-5">
-        <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-[var(--ink)]">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] bg-[var(--panel)] px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-5">
+          <h1 className="font-display text-[1.75rem] font-bold leading-none tracking-[-0.03em] text-[var(--ink)]">
             Unmute
           </h1>
 
@@ -418,7 +418,7 @@ export default function HomePage() {
             aria-label="Call destination"
             value={activePreset?.id ?? DEMO_PRESETS[0].id}
             onChange={(e) => handleSelectPreset(e.target.value)}
-            className="max-w-[12rem] truncate border border-[var(--hairline)] bg-[var(--panel)] px-2 py-1.5 text-xs text-[var(--ink)] focus:outline-none focus:ring-1 focus:ring-[var(--ink)]"
+            className="max-w-[12rem] truncate border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-sm text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--tally)]"
           >
             {DEMO_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
@@ -427,73 +427,77 @@ export default function HomePage() {
             ))}
           </select>
 
-          <div className="flex items-center gap-1 border border-[var(--hairline)] p-0.5">
+          <div className="flex items-center gap-0.5 bg-[var(--canvas)] p-0.5">
             <button
               type="button"
               onClick={() => void handleModeChange("call")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
                 mode === "call"
                   ? "bg-[var(--ink)] text-white"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
-              <Phone className="h-3 w-3" strokeWidth={1.9} />
+              <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
               Call
             </button>
             <button
               type="button"
               onClick={() => void handleModeChange("vision")}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
                 mode === "vision"
                   ? "bg-[var(--ink)] text-white"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
-              <Eye className="h-3 w-3" strokeWidth={1.9} />
+              <Eye className="h-3.5 w-3.5" strokeWidth={1.9} />
               Vision
             </button>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
+          {isCallLive && (
+            <span className="hidden items-center gap-2 text-xs font-semibold text-[var(--ink)] sm:inline-flex">
+              <span className="tally-live h-2.5 w-2.5 bg-[var(--tally)]" />
+              {formatTimer(elapsedSeconds)}
+            </span>
+          )}
+
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
+            className="inline-flex items-center gap-1.5 border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-sm font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
           >
             <Calendar className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
             Schedule
-            <span className="tabular-nums text-[var(--ink-muted)]">
-              {bookedCount > 0 ? `${bookedCount} new` : session.calendar.length}
-            </span>
+            {bookedCount > 0 && (
+              <span className="tabular-nums text-[var(--live)]">{bookedCount}</span>
+            )}
           </button>
 
           <button
             type="button"
             onClick={handleResetDemo}
-            className="inline-flex items-center gap-1.5 border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)]"
+            className="inline-flex items-center gap-1.5 px-2 py-1.5 text-sm font-medium text-[var(--ink-muted)] transition hover:text-[var(--ink)]"
+            title="Reset session"
           >
             <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-            Reset
           </button>
 
           <button
             type="button"
             disabled={busy || percept.status === "connecting"}
             onClick={() => void handlePrimaryCallClick()}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
               isCallLive
                 ? "bg-[var(--danger)] text-white hover:opacity-90"
-                : "bg-[var(--ink)] text-white hover:opacity-90"
+                : "bg-[var(--tally)] text-[var(--booth)] hover:brightness-105"
             }`}
           >
             {isCallLive ? (
               <>
                 <PhoneOff className="h-3.5 w-3.5" strokeWidth={1.9} />
-                End call
-                <span className="tabular-nums font-mono text-[11px] opacity-85">
-                  {formatTimer(elapsedSeconds)}
-                </span>
+                End
               </>
             ) : percept.status === "connecting" ? (
               <span>Connecting…</span>

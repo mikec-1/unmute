@@ -444,12 +444,16 @@ export function SignCamera({
 
   return (
     <aside className="relative flex h-full min-h-0 flex-col bg-[var(--booth)] text-white">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-1.5">
+      <div
+        className={`h-1 shrink-0 ${cameraOn ? "bg-[var(--tally)]" : "bg-transparent"}`}
+        aria-hidden
+      />
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[var(--booth-lift)] px-3 py-2">
         <div className="min-w-0">
-          <p className="font-display text-sm font-semibold tracking-tight">
+          <p className="font-display text-base font-semibold tracking-tight">
             You
           </p>
-          <p className="truncate text-[11px] text-white/45">
+          <p className="truncate text-[11px] text-[var(--line)]">
             {mode === "vision" ? "Vision" : "Signs & controls"}
           </p>
         </div>
@@ -516,14 +520,14 @@ export function SignCamera({
           </div>
         )}
 
-        <div className="absolute left-3 top-3 flex items-center gap-2 bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white/90">
+        <div className="absolute left-3 top-3 flex items-center gap-2 bg-[var(--booth)]/85 px-2.5 py-1.5 text-xs font-medium text-white">
           <span
-            className={`h-1.5 w-1.5 ${
+            className={`h-2 w-2 ${
               cameraOn && (modelStatus === "ready" || mode === "vision")
-                ? "animate-pulse bg-[var(--live)]"
+                ? "tally-live bg-[var(--tally)]"
                 : cameraOn
-                  ? "bg-[var(--signal)]"
-                  : "bg-white/40"
+                  ? "bg-[var(--tally)]/50"
+                  : "bg-white/30"
             }`}
           />
           <span>

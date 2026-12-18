@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans, Space_Grotesk } from "next/font/google";
+import { Bricolage_Grotesque, Figtree } from "next/font/google";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
+const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["500", "600", "700"],
   variable: "--font-display",
   display: "swap",
 });
 
-const ibmPlexSans = IBM_Plex_Sans({
+const figtree = Figtree({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
   display: "swap",
 });
@@ -29,9 +29,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${spaceGrotesk.variable} ${ibmPlexSans.variable}`}
+      className={`${bricolage.variable} ${figtree.variable}`}
     >
-      <body className="min-h-screen bg-[var(--canvas)] font-sans text-[var(--ink)] antialiased selection:bg-[var(--ink)] selection:text-[var(--canvas)]">
+      <body className="min-h-screen bg-[var(--canvas)] font-sans text-[var(--ink)] antialiased selection:bg-[var(--tally)] selection:text-[var(--booth)]">
         {children}
       </body>
     </html>

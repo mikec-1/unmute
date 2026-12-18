@@ -252,11 +252,14 @@ export function CallPanel({
 
   return (
     <section className="flex h-full flex-col bg-[var(--panel)]">
-      <div className="border-b border-[var(--hairline)] px-4 py-3">
+      <div className="border-b border-[var(--hairline)] px-4 py-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h2 className="font-display truncate text-base font-semibold tracking-tight text-[var(--ink)]">
+            <p className="text-[11px] font-medium text-[var(--ink-muted)]">
+              On the line
+            </p>
+            <div className="mt-0.5 flex items-center gap-2">
+              <h2 className="font-display truncate text-xl font-semibold tracking-tight text-[var(--ink)]">
                 {targetBusiness}
               </h2>
               <button
@@ -290,10 +293,10 @@ export function CallPanel({
                   className={`px-2 py-1 text-[11px] font-medium ${
                     perceptAgentJoined
                       ? "bg-[var(--live)]/10 text-[var(--live)]"
-                      : "bg-[var(--signal)]/15 text-[var(--signal)]"
+                      : "bg-[var(--tally)]/20 text-[#9a6a00]"
                   }`}
                 >
-                  {perceptAgentJoined ? "On call" : "Connecting…"}
+                  {perceptAgentJoined ? "Live" : "Connecting…"}
                 </span>
                 <button
                   type="button"
@@ -315,7 +318,7 @@ export function CallPanel({
                   onClick={onTogglePerceptCamera}
                   className={`inline-flex items-center gap-1 border px-2 py-1.5 text-xs font-medium transition ${
                     perceptCameraShared
-                      ? "border-[var(--signal)]/40 bg-[var(--signal)]/10 text-[var(--signal)]"
+                      ? "border-[var(--tally)]/50 bg-[var(--tally)]/15 text-[#9a6a00]"
                       : "border-[var(--hairline)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   }`}
                 >
@@ -405,7 +408,7 @@ export function CallPanel({
       <div
         className={`flex flex-wrap items-start justify-between gap-2 border-b px-4 py-2.5 text-xs ${
           guidanceTone === "conflict"
-            ? "border-[var(--signal)]/30 bg-[var(--signal)]/10 text-[#7a4a0a]"
+            ? "border-[var(--tally)]/40 bg-[var(--tally)]/15 text-[#7a4a0a]"
             : guidanceTone === "confirmed"
               ? "border-[var(--live)]/30 bg-[var(--live)]/10 text-[#145c3a]"
               : "border-[var(--hairline)] bg-[var(--canvas)] text-[var(--ink)]"
@@ -420,7 +423,7 @@ export function CallPanel({
             <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
           )}
           <div className="min-w-0">
-            <p className="text-[13px] font-medium leading-snug">{lastGuidance}</p>
+            <p className="text-sm font-semibold leading-snug">{lastGuidance}</p>
             {suggestedSigns.length > 0 && (
               <p className="mt-1 text-[11px] text-current/70">
                 {suggestedSigns
@@ -463,7 +466,7 @@ export function CallPanel({
                 return (
                   <div
                     key={m.id}
-                    className="border-l-2 border-[var(--signal)] pl-3 py-0.5"
+                    className="border-l-2 border-[var(--tally)] pl-3 py-0.5"
                   >
                     <p className="font-mono text-[10px] text-[var(--ink-muted)]">
                       You

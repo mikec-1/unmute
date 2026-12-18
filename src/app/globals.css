@@ -1,22 +1,25 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 :root {
   color-scheme: light;
-  --canvas: #f4f5f7;
-  --panel: #ffffff;
-  --ink: #12141a;
-  --ink-muted: #5c6370;
-  --hairline: rgba(18, 20, 26, 0.1);
-  --signal: #c47a12;
-  --live: #1f7a4c;
-  --danger: #b42318;
-  --booth: #0e1014;
+  /* Relay desk: silent booth (left) vs spoken line (right) */
+  --canvas: #dfe6ef;
+  --panel: #f4f7fb;
+  --ink: #0b1424;
+  --ink-muted: #5a6578;
+  --hairline: rgba(11, 20, 36, 0.12);
+  --booth: #07101f;
+  --booth-lift: #0f1c33;
+  --tally: #ffb020;
+  --live: #3d9b6a;
+  --danger: #e24b4b;
+  --line: #8fa3c1;
 }
 
 html,
@@ -33,6 +36,26 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes tally-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.tally-live {
+  animation: tally-pulse 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tally-live {
+    animation: none;
+  }
+}
+
 .studio-scroll::-webkit-scrollbar {
   width: 4px;
   height: 4px;
@@ -43,9 +66,9 @@ body {
 }
 
 .studio-scroll::-webkit-scrollbar-thumb {
-  background: rgba(18, 20, 26, 0.16);
+  background: rgba(11, 20, 36, 0.18);
 }
 
 .studio-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(18, 20, 26, 0.28);
+  background: rgba(11, 20, 36, 0.3);
 }
