@@ -84,7 +84,7 @@ const TAB_SPRING = { type: "spring", stiffness: 420, damping: 36 } as const;
 
 export default function HomePage() {
   const [session, setSession] = useState<SessionState>(INITIAL_UI_STATE);
-  const [activeTab, setActiveTab] = useState<ProductTab>("live");
+  const [activeTab, setActiveTab] = useState<ProductTab>("demo");
   // Changing mode: the segment slides, and only the chat pane cross-fades. The live camera stays still.
   const chatPaneRef = useRef<HTMLDivElement>(null);
   const firstTabRender = useRef(true);
@@ -879,21 +879,6 @@ export default function HomePage() {
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "live"}
-              onClick={() => void handleTabChange("live")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
-                activeTab === "live"
-                  ? "bg-[var(--ink)] text-white"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
-              }`}
-            >
-              {activeTab === "live" && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={TAB_SPRING} />}
-              <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
-              Live Call
-            </button>
-            <button
-              type="button"
-              role="tab"
               aria-selected={activeTab === "demo"}
               onClick={() => void handleTabChange("demo")}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -909,17 +894,17 @@ export default function HomePage() {
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === "vision"}
-              onClick={() => void handleTabChange("vision")}
+              aria-selected={activeTab === "live"}
+              onClick={() => void handleTabChange("live")}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
-                activeTab === "vision"
+                activeTab === "live"
                   ? "bg-[var(--ink)] text-white"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
               }`}
             >
-              {activeTab === "vision" && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={TAB_SPRING} />}
-              <Eye className="h-3.5 w-3.5" strokeWidth={1.9} />
-              Vision
+              {activeTab === "live" && <motion.span layoutId="tab-thumb" className="tab-thumb" transition={TAB_SPRING} />}
+              <Phone className="h-3.5 w-3.5" strokeWidth={1.9} />
+              Live Call
             </button>
           </div>
         </div>
