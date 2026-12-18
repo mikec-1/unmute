@@ -42,6 +42,7 @@ import {
   detectHeadMotion,
   detectWaveMotion,
   mapMediaPipeToGestureKey,
+  smoothGestureWindow,
 } from "@/lib/gestureUtils";
 import type {
   AppMode,
@@ -67,8 +68,10 @@ interface SignCameraProps {
   startCameraSignal?: number;
 }
 
-const HOLD_DURATION_MS = 700;
-const COOLDOWN_MS = 2200;
+const HOLD_DURATION_MS = 950;
+const COOLDOWN_MS = 2600;
+const HOLD_GRACE_MS = 260;
+const GESTURE_WINDOW_SIZE = 9;
 const CUSTOM_SIGNS_STORAGE_KEY = "unmute.customSigns.v2";
 
 const EDITABLE_SIGN_KEYS: GestureKey[] = [
@@ -76,7 +79,6 @@ const EDITABLE_SIGN_KEYS: GestureKey[] = [
   "Thumb_Down",
   "Closed_Fist",
   "Open_Palm",
-  "Victory",
   "Fingers_1",
   "Fingers_2",
   "Fingers_3",
@@ -521,6 +523,7 @@ export function SignCamera({
   const wristHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>(
     []
   );
+  const gestureWindowRef = useRef<Array<GestureKey | null>>([]);
   const frameCountRef = useRef(0);
 
   const [setupActive, setSetupActive] = useState(false);
@@ -549,8 +552,9 @@ export function SignCamera({
   const holdStateRef = useRef<{
     gesture: GestureKey | null;
     startedAt: number;
+    lastSeenAt: number;
     lastFiredAt: number;
-  }>({ gesture: null, startedAt: 0, lastFiredAt: 0 });
+  }>({ gesture: null, startedAt: 0, lastSeenAt: 0, lastFiredAt: 0 });
 
   // Restore saved custom sign phrases and calibration profile once on mount
   const hydratedRef = useRef(false);
@@ -744,6 +748,7 @@ export function SignCamera({
 
   const beginSetup = useCallback(() => {
     calDraftRef.current = { faces: [], lights: [], hands: [] };
+    gestureWindowRef.current = [];
     setSetupStepIndex(0);
     setSetupEval(null);
     setSetupHoldProgress(0);
@@ -766,6 +771,7 @@ export function SignCamera({
     }
     headHistoryRef.current = [];
     wristHistoryRef.current = [];
+    gestureWindowRef.current = [];
     setCameraOn(false);
     setLiveGesture(null);
     setHoldProgress(0);
@@ -814,7 +820,13 @@ export function SignCamera({
     // Run during call mode, and also while camera setup is active (any mode)
     if (!cameraOn || (mode !== "call" && !setupActive)) return;
     if (asl && !setupActive) {
-      holdStateRef.current = {gesture: null, startedAt: 0, lastFiredAt: 0};
+      holdStateRef.current = {
+        gesture: null,
+        startedAt: 0,
+        lastSeenAt: 0,
+        lastFiredAt: 0,
+      };
+      gestureWindowRef.current = [];
       setLiveGesture(null);
       setHoldProgress(0);
       return;
@@ -1043,7 +1055,9 @@ export function SignCamera({
                   if (now - hs.lastFiredAt >= COOLDOWN_MS) {
                     hs.lastFiredAt = now;
                     hs.gesture = null;
+                    hs.lastSeenAt = 0;
                     wristHistoryRef.current = [];
+                    gestureWindowRef.current = [];
                     setHoldProgress(0);
                     setLiveGesture("Open_Palm");
                     const meaning =
@@ -1103,7 +1117,9 @@ export function SignCamera({
                       ) {
                         hs.lastFiredAt = now;
                         hs.gesture = null;
+                        hs.lastSeenAt = 0;
                         headHistoryRef.current = [];
+                        gestureWindowRef.current = [];
                         setHoldProgress(0);
                         setLiveGesture(headMotion);
                         const meaning =
@@ -1128,14 +1144,27 @@ export function SignCamera({
                 }
               }
 
+              gestureWindowRef.current.push(detected);
+              if (gestureWindowRef.current.length > GESTURE_WINDOW_SIZE) {
+                gestureWindowRef.current = gestureWindowRef.current.slice(
+                  -GESTURE_WINDOW_SIZE
+                );
+              }
+              const stableDetected = smoothGestureWindow(
+                gestureWindowRef.current,
+                0.6
+              );
+
               if (wavedNow) {
                 hs.gesture = null;
+                hs.lastSeenAt = 0;
                 setHoldProgress(0);
-              } else if (detected) {
-                setLiveGesture(detected);
+              } else if (stableDetected) {
+                setLiveGesture(stableDetected);
                 if (now - hs.lastFiredAt < COOLDOWN_MS) {
                   setHoldProgress(0);
-                } else if (hs.gesture === detected) {
+                } else if (hs.gesture === stableDetected) {
+                  hs.lastSeenAt = now;
                   const elapsed = now - hs.startedAt;
                   const pct = Math.min(100, (elapsed / HOLD_DURATION_MS) * 100);
                   setHoldProgress(pct);
@@ -1143,17 +1172,19 @@ export function SignCamera({
                   if (elapsed >= HOLD_DURATION_MS) {
                     hs.lastFiredAt = now;
                     hs.gesture = null;
+                    hs.lastSeenAt = 0;
+                    gestureWindowRef.current = [];
                     setHoldProgress(0);
 
                     const meaning =
-                      customSignsRef.current[detected] ||
-                      GESTURE_META[detected].shortLabel;
+                      customSignsRef.current[stableDetected] ||
+                      GESTURE_META[stableDetected].shortLabel;
                     setRelayedToast({
-                      label: CLEAN_LABELS[detected],
+                      label: CLEAN_LABELS[stableDetected],
                       id: Date.now(),
                     });
                     onSignTriggerRef.current({
-                      gesture: detected,
+                      gesture: stableDetected,
                       meaning,
                       confidence: topGesture?.score ?? 0.9,
                       source: "camera",
@@ -1161,12 +1192,16 @@ export function SignCamera({
                     });
                   }
                 } else {
-                  hs.gesture = detected;
+                  hs.gesture = stableDetected;
                   hs.startedAt = now;
+                  hs.lastSeenAt = now;
                   setHoldProgress(5);
                 }
+              } else if (hs.gesture && now - hs.lastSeenAt <= HOLD_GRACE_MS) {
+                // Keep hold progress intact through brief jitter frames
               } else {
                 hs.gesture = null;
+                hs.lastSeenAt = 0;
                 setLiveGesture(null);
                 setHoldProgress(0);
               }

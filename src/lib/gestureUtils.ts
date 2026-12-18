@@ -33,39 +33,56 @@ export const GESTURE_META: Record<
  */
 export function countExtendedFingers(
   landmarks: LandmarkPoint[],
-  handedness: "Left" | "Right" = "Right"
+  _handedness: "Left" | "Right" = "Right"
 ): number {
   if (!landmarks || landmarks.length < 21) return 0;
 
   const wrist = landmarks[0];
+  const indexMcp = landmarks[5];
+  const pinkyMcp = landmarks[17];
+  const palmWidth =
+    Math.hypot(indexMcp.x - pinkyMcp.x, indexMcp.y - pinkyMcp.y) || 1e-6;
   let count = 0;
 
-  // Thumb: compare tip (4) vs IP (3) horizontal offset relative to pinky MCP (17)
+  // Thumb: require extension away from both pinky MCP (4 vs 3) and index MCP (palmWidth)
+  // so a tucked thumb during a 3-finger sign doesn't flicker as a 4th finger.
   const thumbTip = landmarks[4];
   const thumbIp = landmarks[3];
-  const pinkyMcp = landmarks[17];
-  const distTipToPinky = Math.hypot(thumbTip.x - pinkyMcp.x, thumbTip.y - pinkyMcp.y);
-  const distIpToPinky = Math.hypot(thumbIp.x - pinkyMcp.x, thumbIp.y - pinkyMcp.y);
-  const thumbExtended =
-    handedness === "Right"
-      ? distTipToPinky > distIpToPinky * 1.15
-      : distTipToPinky > distIpToPinky * 1.15;
-  if (thumbExtended) count += 1;
+  const distTipToPinky = Math.hypot(
+    thumbTip.x - pinkyMcp.x,
+    thumbTip.y - pinkyMcp.y
+  );
+  const distIpToPinky = Math.hypot(
+    thumbIp.x - pinkyMcp.x,
+    thumbIp.y - pinkyMcp.y
+  );
+  const distTipToIndexMcp = Math.hypot(
+    thumbTip.x - indexMcp.x,
+    thumbTip.y - indexMcp.y
+  );
+  if (
+    distTipToPinky > distIpToPinky * 1.22 &&
+    distTipToIndexMcp > palmWidth * 0.55
+  ) {
+    count += 1;
+  }
 
-  // Index (8 vs 6), Middle (12 vs 10), Ring (16 vs 14), Pinky (20 vs 18)
-  const fingerPairs: [number, number][] = [
-    [8, 6],
-    [12, 10],
-    [16, 14],
-    [20, 18],
+  // Index (8,6,5), Middle (12,10,9), Ring (16,14,13), Pinky (20,18,17)
+  const fingerTriples: [number, number, number][] = [
+    [8, 6, 5],
+    [12, 10, 9],
+    [16, 14, 13],
+    [20, 18, 17],
   ];
 
-  for (const [tipIdx, pipIdx] of fingerPairs) {
+  for (const [tipIdx, pipIdx, mcpIdx] of fingerTriples) {
     const tip = landmarks[tipIdx];
     const pip = landmarks[pipIdx];
+    const mcp = landmarks[mcpIdx];
     const tipDist = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
     const pipDist = Math.hypot(pip.x - wrist.x, pip.y - wrist.y);
-    if (tipDist > pipDist * 1.12) {
+    const mcpDist = Math.hypot(mcp.x - wrist.x, mcp.y - wrist.y);
+    if (tipDist > pipDist * 1.18 && tipDist > mcpDist * 1.35) {
       count += 1;
     }
   }
@@ -78,23 +95,15 @@ export function mapMediaPipeToGestureKey(
   landmarks: LandmarkPoint[] | undefined,
   handedness: "Left" | "Right" = "Right"
 ): GestureKey | null {
-  // A flat hand is both MediaPipe "Open_Palm" and five extended fingers.
-  // That used to mean "wait" and "5 PM" at once. Fist is wait. Open palm is 5.
   if (categoryName === "Closed_Fist") return "Closed_Fist";
   if (categoryName === "Open_Palm") return "Fingers_5";
 
-  if (
-    categoryName === "Thumb_Up" ||
-    categoryName === "Thumb_Down" ||
-    categoryName === "ILoveYou"
-  ) {
+  if (categoryName === "Thumb_Up" || categoryName === "Thumb_Down") {
     return categoryName;
   }
 
   if (landmarks && landmarks.length >= 21) {
     const fingers = countExtendedFingers(landmarks, handedness);
-    if (fingers === 1 && categoryName === "Pointing_Up") return "Fingers_1";
-    if (fingers === 2 && categoryName === "Victory") return "Victory";
     if (fingers === 1) return "Fingers_1";
     if (fingers === 2) return "Fingers_2";
     if (fingers === 3) return "Fingers_3";
@@ -102,11 +111,35 @@ export function mapMediaPipeToGestureKey(
     if (fingers === 5) return "Fingers_5";
   }
 
-  if (categoryName === "Pointing_Up" || categoryName === "Victory") {
-    return categoryName;
-  }
+  if (categoryName === "Pointing_Up") return "Fingers_1";
+  if (categoryName === "Victory") return "Fingers_2";
 
   return null;
+}
+
+export function smoothGestureWindow(
+  window: Array<GestureKey | null>,
+  minRatio = 0.6
+): GestureKey | null {
+  if (window.length < 4) return null;
+  const counts = new Map<GestureKey, number>();
+  let bestGesture: GestureKey | null = null;
+  let bestCount = 0;
+
+  for (const item of window) {
+    if (!item) continue;
+    const next = (counts.get(item) ?? 0) + 1;
+    counts.set(item, next);
+    if (next > bestCount) {
+      bestCount = next;
+      bestGesture = item;
+    }
+  }
+
+  if (!bestGesture || bestCount / window.length < minRatio) {
+    return null;
+  }
+  return bestGesture;
 }
 
 function countReversals(values: number[], minStep: number): number {
