@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { startSignEngine } from "@/lib/signEngine";
 import { MIN_TAKES, matchPercent, matchSign } from "@/lib/signMatcher";
 
@@ -29,7 +29,9 @@ const allPhrases = (shared: Taught, own: Taught) =>
  * Recognises trained signs next to the shortcut gestures. A recognised phrase is handed to
  * `onWord`, which puts it in the message box. Nothing is sent from here.
  */
-export function AslComposer({video, active, onWord}: {
+export function AslComposer({video, active, onWord, children}: {
+  /** The message box: it shares one row with the Teach a sign button. */
+  children: ReactNode;
   video: RefObject<HTMLVideoElement | null>;
   active: boolean;
   onWord: (word: string) => void;
@@ -135,23 +137,29 @@ export function AslComposer({video, active, onWord}: {
     ? notice || (status === "ready" && trained.length ? `Trained signs: ${trained.join(", ")}. Sign one, then lower your hands.` : messages[status])
     : messages[status];
   return (
-    <div className="relative text-xs text-white">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <p role="status" className="min-w-0 flex-1 text-white/80">
-          {armed
-            ? `Recording “${armed}”: take ${armedTakes} saved. Sign it, lower your hands, repeat. Press Done to finish.`
-            : line}
-        </p>
-        {words.map(word => (
-          <button type="button" key={word} className={`${glass} border-white px-2 py-1 font-semibold hover:bg-white/10`}
-            onClick={() => { onWord(word); setNotice(""); setWords([]); setStatus("ready"); }}>{word}</button>
-        ))}
+    <div className="relative grid gap-1 text-xs text-white">
+      <div className="flex items-stretch gap-1.5">
+        {children}
         <button type="button" aria-expanded={open}
-          className={`${glass} px-2 py-1 aria-expanded:border-white aria-expanded:bg-white/20`}
+          className={`${glass} shrink-0 px-3 aria-expanded:border-white aria-expanded:bg-white/20`}
           onClick={() => { setArmed(null); setShowTrainer(!open); }}>
           {open ? "Close" : "Teach a sign"}
         </button>
       </div>
+      {/* Only takes room while there is something to say: what was recognised, or why not. */}
+      {(armed || line || words.length > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p role="status" className="min-w-0 flex-1 text-white/80">
+            {armed
+              ? `Recording “${armed}”: take ${armedTakes} saved. Sign it, lower your hands, repeat. Press Done to finish.`
+              : line}
+          </p>
+          {words.map(word => (
+            <button type="button" key={word} className={`${glass} border-white px-2 py-1 font-semibold hover:bg-white/10`}
+              onClick={() => { onWord(word); setNotice(""); setWords([]); setStatus("ready"); }}>{word}</button>
+          ))}
+        </div>
+      )}
       {open && (
         // Opens upwards over the camera picture: below the button there is no room on the screen.
         <div className="absolute inset-x-0 bottom-full z-30 mb-2 grid gap-1.5 border border-white/30 bg-black/90 p-2">

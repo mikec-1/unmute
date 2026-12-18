@@ -1344,7 +1344,7 @@ export function SignCamera({
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-19rem)]">
+      <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-14rem)]">
         <video
           ref={videoRef}
           playsInline
@@ -1546,63 +1546,22 @@ export function SignCamera({
             </button>
           </div>
         ) : (
-          <div className={`flex flex-col ${callLive ? "gap-2" : "gap-1.5"}`}>
-            <div className={`flex ${callLive ? "gap-1.5" : "gap-1"}`}>
-              {INTENT_KEYS.map(({ key, label, Icon }) => {
-                const isSuggested = suggestedSigns.includes(key);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleQuickButton(key)}
-                    title={customSigns[key]}
-                    className={`flex min-w-0 flex-[1.35] items-center justify-center gap-1 border font-medium transition-colors disabled:opacity-45 ${
-                      callLive
-                        ? "min-h-12 px-2 py-3 text-sm sm:text-base"
-                        : "px-1 py-1.5 text-[11px] sm:text-xs"
-                    } ${
-                      isSuggested
-                        ? "border-white bg-white text-[var(--booth)]"
-                        : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
-                    }`}
-                  >
-                    <Icon
-                      className={`shrink-0 ${callLive ? "h-4 w-4" : "h-3 w-3"}`}
-                      strokeWidth={2}
-                    />
-                    <span className="truncate">{label}</span>
-                  </button>
-                );
-              })}
-              {NUMBER_KEYS.map(({ key, digit }) => {
-                const isSuggested = suggestedSigns.includes(key);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleQuickButton(key)}
-                    title={customSigns[key]}
-                    className={`flex shrink-0 items-center justify-center border font-mono font-semibold transition-colors disabled:opacity-45 ${
-                      callLive
-                        ? "min-h-12 w-12 text-base sm:w-14 sm:text-lg"
-                        : "w-8 py-1.5 text-xs sm:w-9"
-                    } ${
-                      isSuggested
-                        ? "border-white bg-white text-[var(--booth)]"
-                        : "border-white/15 text-white/85 hover:border-white/35 hover:bg-white/5"
-                    }`}
-                  >
-                    {digit}
-                  </button>
-                );
-              })}
-            </div>
-
+          <AslComposer
+            video={videoRef}
+            active={cameraOn && !setupActive}
+            onWord={(word) => {
+              // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
+              if (
+                /^(hi|goodbye)$/i.test(word) &&
+                performance.now() - holdStateRef.current.lastFiredAt < 2500
+              )
+                return;
+              setWhisperText((prev) => `${prev.trimEnd()} ${word}`.trim());
+            }}
+          >
             <form
               onSubmit={handleWhisperSubmit}
-              className={`flex items-center gap-1.5 border border-white/15 bg-black/30 focus-within:border-white/35 ${
+              className={`flex min-w-0 flex-1 items-center gap-1.5 border border-white/15 bg-black/30 focus-within:border-white/35 ${
                 callLive ? "p-1.5 pl-3" : "p-1 pl-2.5"
               }`}
             >
@@ -1629,21 +1588,7 @@ export function SignCamera({
                 />
               </button>
             </form>
-            {/* Trained signs run next to the shortcuts and land in the message box above. */}
-            <AslComposer
-              video={videoRef}
-              active={cameraOn && !setupActive}
-              onWord={(word) => {
-                // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
-                if (
-                  /^(hi|goodbye)$/i.test(word) &&
-                  performance.now() - holdStateRef.current.lastFiredAt < 2500
-                )
-                  return;
-                setWhisperText((prev) => `${prev.trimEnd()} ${word}`.trim());
-              }}
-            />
-          </div>
+          </AslComposer>
         )}
       </div>
     </aside>
