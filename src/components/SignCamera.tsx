@@ -53,6 +53,37 @@ const QUICK_FALLBACK_GESTURES: GestureKey[] = [
 const RING_RADIUS = 16;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
+function isTfliteInfoLog(args: unknown[]): boolean {
+  return (
+    typeof args[0] === "string" &&
+    args[0].startsWith("INFO: Created TensorFlow Lite")
+  );
+}
+
+function withSilencedTfliteInfo<T>(fn: () => T): T {
+  const originalError = console.error;
+  console.error = (...args: unknown[]) => {
+    if (isTfliteInfoLog(args)) {
+      console.debug(...args);
+      return;
+    }
+    originalError.apply(console, args);
+  };
+  try {
+    const out = fn();
+    if (out instanceof Promise) {
+      return out.finally(() => {
+        console.error = originalError;
+      }) as T;
+    }
+    console.error = originalError;
+    return out;
+  } catch (err) {
+    console.error = originalError;
+    throw err;
+  }
+}
+
 export function SignCamera({
   mode,
   customSigns,
@@ -186,9 +217,8 @@ export function SignCamera({
           const fileset = await vision.FilesetResolver.forVisionTasks(
             "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
           );
-          const recognizer = await vision.GestureRecognizer.createFromOptions(
-            fileset,
-            {
+          const recognizer = await withSilencedTfliteInfo(() =>
+            vision.GestureRecognizer.createFromOptions(fileset, {
               baseOptions: {
                 modelAssetPath:
                   "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
@@ -196,7 +226,7 @@ export function SignCamera({
               },
               runningMode: "VIDEO",
               numHands: 1,
-            }
+            })
           );
           if (cancelled) {
             recognizer.close();
@@ -229,7 +259,9 @@ export function SignCamera({
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
             const now = performance.now();
-            const res = recognizer.recognizeForVideo(video, now);
+            const res = withSilencedTfliteInfo(() =>
+              recognizer.recognizeForVideo(video, now)
+            );
             const topGesture = res.gestures?.[0]?.[0];
             const landmarks = res.landmarks?.[0];
             const handedness =
