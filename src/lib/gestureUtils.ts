@@ -161,8 +161,7 @@ function countReversals(values: number[], minStep: number): number {
 
 export function detectHeadMotion(
   headHistory: Array<{ x: number; y: number; t: number }>,
-  faceHeight = 0.25,
-  minReversals = 1
+  faceHeight = 0.25
 ): "Head_Nod" | "Head_Shake" | null {
   if (headHistory.length < 8) return null;
   const latest = headHistory[headHistory.length - 1];
@@ -179,10 +178,10 @@ export function detectHeadMotion(
   const reversalsX = countReversals(xs, minStep);
   const reversalsY = countReversals(ys, minStep);
 
-  if (normDy >= 0.14 && normDy > normDx * 1.4 && reversalsY >= minReversals) {
+  if (normDy >= 0.14 && normDy > normDx * 1.4 && reversalsY >= 1) {
     return "Head_Nod";
   }
-  if (normDx >= 0.17 && normDx > normDy * 1.4 && reversalsX >= minReversals) {
+  if (normDx >= 0.17 && normDx > normDy * 1.4 && reversalsX >= 1) {
     return "Head_Shake";
   }
   return null;

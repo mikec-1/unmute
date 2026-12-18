@@ -42,13 +42,18 @@ import {
 } from "@/lib/cameraSetup";
 import {
   GESTURE_META,
-  detectHeadMotion,
   detectWaveMotion,
   evaluateAttention,
   mapMediaPipeToGestureKey,
   smoothGestureWindow,
   type AttentionReason,
 } from "@/lib/gestureUtils";
+import {
+  detectHeadYesNo,
+  HEAD_WINDOW_MS,
+  stdDev,
+  type HeadSample,
+} from "@/lib/headMotion";
 import type {
   AppMode,
   CustomSignMap,
@@ -534,7 +539,7 @@ export function SignCamera({
     yaws: number[];
     pitches: number[];
   }>({ faces: [], lights: [], hands: [], yaws: [], pitches: [] });
-  const headHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>([]);
+  const headHistoryRef = useRef<HeadSample[]>([]);
   const wristHistoryRef = useRef<Array<{ x: number; y: number; t: number }>>(
     []
   );
@@ -708,6 +713,8 @@ export function SignCamera({
           draft.pitches.length > 0
             ? avg(draft.pitches, 0.5)
             : undefined,
+        yawNoise: stdDev(draft.yaws),
+        pitchNoise: stdDev(draft.pitches),
         handBox: {
           x0: Math.max(0, minHandX - 0.2),
           x1: Math.min(1, maxHandX + 0.2),
@@ -1157,20 +1164,24 @@ export function SignCamera({
                     }
                   }
 
-                  if (face) {
+                  // Only frames where the eyes, nose and mouth were found (the fallbacks report yaw 1 or pitch 1).
+                  if (
+                    face &&
+                    (det?.keypoints?.length ?? 0) >= 4 &&
+                    Math.abs(att.yaw) < 1 &&
+                    att.pitch < 1
+                  ) {
                     headHistoryRef.current.push({
-                      x: face.centerX,
-                      y: face.centerY,
+                      yaw: att.yaw,
+                      pitch: att.pitch,
                       t: now,
                     });
                     headHistoryRef.current = headHistoryRef.current.filter(
-                      (p) => now - p.t <= 1000
+                      (p) => now - p.t <= HEAD_WINDOW_MS
                     );
-                    latestHeadMotion = detectHeadMotion(
+                    latestHeadMotion = detectHeadYesNo(
                       headHistoryRef.current,
-                      activeCalibration?.faceHeight ?? face.height,
-                      // Two direction changes, so one bob of the head while signing is not a Yes.
-                      SHORTCUTS_ENABLED ? 1 : 2
+                      activeCalibration ?? undefined
                     );
                   } else {
                     headHistoryRef.current = [];

@@ -12,6 +12,9 @@ export interface CameraCalibrationProfile {
   faceHeight: number;
   neutralYaw?: number;
   neutralPitch?: number;
+  /** How much yaw and pitch jitter while holding still: sets how big a nod or shake must be. */
+  yawNoise?: number;
+  pitchNoise?: number;
   handBox: { x0: number; x1: number; y0: number; y1: number };
   handSpan: number;
   lightMean: number;
