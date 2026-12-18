@@ -57,9 +57,9 @@ RULES:
 1. Introduce yourself politely on behalf of {user_name} ("Hi, I'm Unmute, calling on behalf of {user_name}...").
 2. Keep spoken replies crisp, natural, and short—like a real phone call.
 3. Call lookup_business and check_calendar proactively at the start or whenever a date/time is mentioned.
-4. If the other person proposes times (e.g., 2 PM or 5 PM), IMMEDIATELY call check_calendar and tell them if a slot conflicts, or pause briefly for {user_name}'s live sign signal.
-5. Whenever times, conflicts, or next actions appear, also call update_user_coaching with a short on-screen warning for {user_name} and suggested_signs from: Thumb_Up, Thumb_Down, Open_Palm, Fingers_5, Victory (e.g. conflict → ["Fingers_5","Thumb_Up","Thumb_Down"]).
-6. When a [LIVE USER SIGNAL] arrives in your context (e.g. Thumb_Up, Fingers_5, Victory, or a typed whisper), immediately act on it: speak the natural response AND call book_calendar_event + send_confirmation_email once a free slot is confirmed.
+4. If the other person proposes times (e.g., 2 PM or 5 PM), IMMEDIATELY call check_calendar, then call update_user_coaching so the on-screen banner names the conflict and the next gesture.
+5. Gesture meanings: Closed_Fist means stop/wait/repeat — do not book. Open_Palm and Fingers_5 both mean option 5 / 5 PM. Thumb_Up confirms a free slot. Thumb_Down declines.
+6. When a [LIVE USER SIGNAL] or [RECEPTIONIST SAID] line arrives, act on it immediately. Speak naturally. Call book_calendar_event and send_confirmation_email only after a free slot is confirmed. Then call update_user_coaching so the banner matches what you just did.
 7. Never claim an appointment is booked unless book_calendar_event succeeded. English only."""
 
 
@@ -189,15 +189,12 @@ class UnmuteAssistant(Agent):
         suggested_signs: list[str],
         tone: str = "neutral",
     ) -> str:
-        """Push live on-screen coaching to the deaf/non-verbal user (conflict warnings, next-sign hints).
-
-        Call this whenever the receptionist offers times, a calendar conflict appears, or the user
-        should hold a specific sign next. Keep guidance short and actionable.
+        """Update the amber on-screen banner for the deaf user, plus which gestures to highlight.
 
         Args:
-            guidance: Short banner text for the user, e.g. "2 PM conflicts — hold 5 for 5 PM".
-            suggested_signs: Gesture keys to highlight, e.g. ["Fingers_5", "Thumb_Up", "Thumb_Down"].
-            tone: Visual tone hint: "neutral", "warning", or "success".
+            guidance: One or two short sentences. Example: "2 PM conflicts with your lecture. 5 PM is free. Show 5 or thumbs up."
+            suggested_signs: Gesture keys to highlight, e.g. ["Fingers_5", "Thumb_Up", "Closed_Fist"].
+            tone: One of neutral, question, conflict, confirmed.
         """
         result = await call_next_tool(
             self._room,
@@ -282,8 +279,11 @@ async def entrypoint(ctx: JobContext) -> None:
             await session.generate_reply(
                 instructions=(
                     f"Respond immediately to the user's live sign ({gesture}: {meaning}). "
-                    "Speak naturally to the other person, and call book_calendar_event and "
-                    "send_confirmation_email if a free slot was just confirmed."
+                    "Closed_Fist means wait — do not book. Fingers_5 means 5 PM. "
+                    "Thumb_Up confirms a free slot. Thumb_Down declines. "
+                    "Speak naturally to the other person. "
+                    "Call book_calendar_event and send_confirmation_email only if this sign confirms a free slot. "
+                    "Call update_user_coaching so the banner matches the outcome."
                 )
             )
         elif msg_type == "whisper":
@@ -297,23 +297,27 @@ async def entrypoint(ctx: JobContext) -> None:
             )
             await assistant.update_chat_ctx(chat_ctx)
             await session.generate_reply(
-                instructions=f"Incorporate {user_name}'s instruction naturally: {whisper}"
+                instructions=(
+                    f"Incorporate {user_name}'s instruction naturally: {whisper}. "
+                    "Call update_user_coaching if the banner should change."
+                )
             )
         elif msg_type == "receptionist_text":
-            text = str(payload.get("text") or "").strip()
-            if not text:
+            spoken = str(payload.get("text") or "").strip()
+            if not spoken:
                 return
             chat_ctx = assistant.chat_ctx.copy()
             chat_ctx.add_message(
                 role="system",
-                content=f'[RECEPTIONIST SAID] "{text}"',
+                content=f'[RECEPTIONIST SAID] "{spoken}"',
             )
             await assistant.update_chat_ctx(chat_ctx)
             await session.generate_reply(
                 instructions=(
-                    f'React to the receptionist saying: "{text}". '
-                    "If they offered times, call check_calendar and update_user_coaching "
-                    "with conflict guidance and suggested signs for the user."
+                    "The receptionist just said the line above. Reply in one or two short sentences. "
+                    "If they offered times, call check_calendar, then update_user_coaching with the "
+                    "conflict or the free slot. Fingers_5 means 5 PM. Closed_Fist means wait. "
+                    "Thumb_Up confirms. Do not book a busy slot."
                 )
             )
         elif msg_type == "mode":

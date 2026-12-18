@@ -2,9 +2,9 @@ import type { CalendarEvent, CustomSignMap, DemoPreset } from "./types";
 
 export const DEFAULT_CUSTOM_SIGNS: CustomSignMap = {
   Thumb_Up: "Yes, confirm and book that slot",
-  Thumb_Down: "No, that does not work — ask for another option",
-  Open_Palm: "Hold on a moment, please wait or repeat",
-  Closed_Fist: "Politely decline and end or cancel",
+  Thumb_Down: "No, that does not work. Ask for another option",
+  Open_Palm: "Option 5 / 5 PM (or 5 people)",
+  Closed_Fist: "Stop. Wait, hold on, or ask them to repeat",
   Pointing_Up: "Select option 1 / Ask for earliest available",
   Victory: "Ask if they accept ÖGK / public insurance",
   ILoveYou: "Thank them warmly and request email confirmation",
@@ -39,7 +39,7 @@ export function createInitialCalendarEvents(): CalendarEvent[] {
       startTime: "14:00",
       endTime: "15:30",
       location: "Karlsplatz 13, 1040 Wien",
-      notes: "Busy slot — triggers automatic conflict detection when 2 PM is offered.",
+      notes: "Busy slot. Triggers automatic conflict detection when 2 PM is offered.",
       bookedByAgent: false,
     },
     {
@@ -71,7 +71,7 @@ export const DEMO_PRESETS: DemoPreset[] = [
     goal: "Book a general checkup appointment today if possible, confirm ÖGK insurance acceptance, and send confirmation email.",
     userContext: "Patient: Mike, prefers late afternoon today, insured with ÖGK.",
     sampleReceptionistLine:
-      "Ordination Dr. Huber, good afternoon! Yes we accept ÖGK. Today we only have 2 PM or 5 PM free — which works for you?",
+      "Ordination Dr. Huber, good afternoon! Yes we accept ÖGK. Today we only have 2 PM or 5 PM free. Which works for you?",
   },
   {
     id: "figlmueller",
@@ -80,7 +80,7 @@ export const DEMO_PRESETS: DemoPreset[] = [
     goal: "Reserve a table for today evening for 2–4 people, avoid schedule conflicts, and confirm via email.",
     userContext: "Guest: Mike, wants indoor seating if available.",
     sampleReceptionistLine:
-      "Figlmüller Wollzeile! For how many guests and what time were you thinking—around 14:30 or 19:00?",
+      "Figlmüller Wollzeile! For how many guests and what time were you thinking, around 14:30 or 19:00?",
   },
   {
     id: "heating-tech",

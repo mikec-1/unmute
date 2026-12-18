@@ -1,24 +1,31 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertTriangle,
+  AlertCircle,
+  ArrowUp,
+  Calendar,
   CheckCircle2,
+  Download,
+  Mail,
   Mic,
   MicOff,
-  Phone,
-  PhoneOff,
-  Radio,
-  Send,
+  Pencil,
   Video,
   VideoOff,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { DEMO_PRESETS } from "@/lib/presets";
-import { GESTURE_META } from "@/lib/gestureUtils";
+import type {
+  CalendarEvent,
+  CallMessage,
+  EmailArtifact,
+  GestureKey,
+  ToolTraceItem,
+} from "@/lib/types";
 import type { PerceptStatus } from "@/lib/useLiveKitPercept";
-import type { CallMessage, GestureKey } from "@/lib/types";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -46,73 +53,125 @@ interface SpeechRecognitionLike {
 }
 
 interface CallPanelProps {
-  callActive: boolean;
   targetBusiness: string;
   goal: string;
+  callActive: boolean;
+  elapsedLabel: string;
   messages: CallMessage[];
+  calendar: CalendarEvent[];
+  emails: EmailArtifact[];
+  toolTraces: ToolTraceItem[];
   lastGuidance: string;
-  suggestedSigns: GestureKey[];
+  suggestedSigns?: GestureKey[];
   busy: boolean;
   autoSpeak: boolean;
   onToggleAutoSpeak: () => void;
-  onSelectPreset: (presetId: string) => void;
   onChangeTargetBusiness: (val: string) => void;
   onChangeGoal: (val: string) => void;
-  onStartCall: () => void;
-  onEndCall: () => void;
   onSendReceptionistLine: (text: string) => void;
-  onSendUserText: (text: string) => void;
-  perceptConfigured: boolean;
+  onOpenScheduleDrawer: () => void;
   perceptStatus: PerceptStatus;
   perceptError: string | null;
   perceptMicEnabled: boolean;
   perceptCameraShared: boolean;
-  onConnectPercept: () => void;
-  onDisconnectPercept: () => void;
+  perceptAgentJoined: boolean;
   onTogglePerceptMic: () => void;
   onTogglePerceptCamera: () => void;
 }
 
+const CLEAN_SIGN_NAMES: Record<GestureKey, string> = {
+  Thumb_Up: "Confirm",
+  Thumb_Down: "Decline",
+  Open_Palm: "5 PM",
+  Closed_Fist: "Wait",
+  Pointing_Up: "Option 1",
+  Victory: "Ask ÖGK",
+  ILoveYou: "Thanks",
+  Fingers_1: "1 PM",
+  Fingers_2: "2 PM",
+  Fingers_3: "3 PM",
+  Fingers_4: "4 PM",
+  Fingers_5: "5 PM",
+  Head_Nod: "Nod Yes",
+  Head_Shake: "Shake No",
+};
+
+const MINI_WAVE = [
+  { id: 0, peak: 12, base: 4, dur: 0.85 },
+  { id: 1, peak: 16, base: 5, dur: 0.65 },
+  { id: 2, peak: 10, base: 4, dur: 0.95 },
+  { id: 3, peak: 14, base: 5, dur: 0.75 },
+];
+
+function downloadIcs(ev: CalendarEvent) {
+  const dateCompact = ev.date.replace(/-/g, "");
+  const startCompact = ev.startTime.replace(":", "") + "00";
+  const endCompact = ev.endTime.replace(":", "") + "00";
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Unmute//Hackathon//EN",
+    "BEGIN:VEVENT",
+    `UID:${ev.id}@unmute.local`,
+    `DTSTART:${dateCompact}T${startCompact}`,
+    `DTEND:${dateCompact}T${endCompact}`,
+    `SUMMARY:${ev.title}`,
+    `LOCATION:${ev.location || "Vienna"}`,
+    `DESCRIPTION:${ev.notes || "Booked autonomously by Unmute"}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${ev.id}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function CallPanel({
-  callActive,
   targetBusiness,
   goal,
+  callActive,
+  elapsedLabel,
   messages,
+  calendar,
+  emails,
+  toolTraces,
   lastGuidance,
-  suggestedSigns,
+  suggestedSigns = [],
   busy,
   autoSpeak,
   onToggleAutoSpeak,
-  onSelectPreset,
   onChangeTargetBusiness,
   onChangeGoal,
-  onStartCall,
-  onEndCall,
   onSendReceptionistLine,
-  onSendUserText,
-  perceptConfigured,
+  onOpenScheduleDrawer,
   perceptStatus,
   perceptError,
   perceptMicEnabled,
   perceptCameraShared,
-  onConnectPercept,
-  onDisconnectPercept,
+  perceptAgentJoined,
   onTogglePerceptMic,
   onTogglePerceptCamera,
 }: CallPanelProps) {
   const [micListening, setMicListening] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [receptionistInput, setReceptionistInput] = useState("");
-  const [userWhisperInput, setUserWhisperInput] = useState("");
   const [micError, setMicError] = useState<string | null>(null);
+  const [showGoalEditor, setShowGoalEditor] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const mazedEmbedUrl = process.env.NEXT_PUBLIC_MAZED_EMBED_URL?.trim();
+
+  const bookedEvents = calendar.filter((ev) => ev.bookedByAgent);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    const scroller = bottomRef.current?.parentElement;
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }, [messages, interimText, bookedEvents.length, emails.length]);
 
   const stopMic = useCallback(() => {
     recognitionRef.current?.stop();
@@ -134,7 +193,7 @@ export function CallPanel({
     const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SR) {
       setMicError(
-        "Browser SpeechRecognition unavailable here — use the typed Receptionist box below."
+        "Browser speech recognition unavailable here — use the simulator input below."
       );
       return;
     }
@@ -176,144 +235,132 @@ export function CallPanel({
     };
   }, []);
 
+  useEffect(() => {
+    if (perceptStatus === "connected" || perceptStatus === "connecting") {
+      stopMic();
+    }
+  }, [perceptStatus, stopMic]);
+
   const activePreset = DEMO_PRESETS.find(
     (p) => p.targetBusiness === targetBusiness
   );
 
+  const guidanceLower = lastGuidance.toLowerCase();
+  const guidanceTone =
+    guidanceLower.includes("conflict") ||
+    guidanceLower.includes("busy") ||
+    guidanceLower.includes("unavailable")
+      ? "conflict"
+      : guidanceLower.includes("booked") ||
+          guidanceLower.includes("confirmed")
+        ? "confirmed"
+        : "neutral";
+
+  const isLive = perceptStatus === "connected" || callActive;
+  const waveActive =
+    (perceptStatus === "connected" && perceptMicEnabled) || micListening;
+
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-      {/* Presets & Call Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          {DEMO_PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onSelectPreset(p.id)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                p.targetBusiness === targetBusiness
-                  ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/50"
-                  : "bg-zinc-950 text-zinc-400 hover:text-zinc-200"
-              }`}
+    <section className="flex h-full flex-col bg-white">
+      {/* Call Stage Header */}
+      <div className="border-b border-stone-200/80 px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            {/* Miniature Acoustic Indicator */}
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center gap-[2.5px] rounded-xl bg-[#F3F1EC]"
+              aria-hidden="true"
             >
-              {p.label}
-            </button>
-          ))}
-        </div>
+              {MINI_WAVE.map((b) => (
+                <motion.span
+                  key={b.id}
+                  animate={
+                    waveActive
+                      ? { height: [b.base, b.peak, b.base + 1, b.base] }
+                      : { height: 4 }
+                  }
+                  transition={
+                    waveActive
+                      ? {
+                          repeat: Infinity,
+                          duration: b.dur,
+                          ease: "easeInOut",
+                        }
+                      : { duration: 0.2 }
+                  }
+                  className={`w-[2.5px] rounded-full ${
+                    perceptStatus === "connected"
+                      ? "bg-[#15803D]"
+                      : micListening
+                        ? "bg-amber-600"
+                        : "bg-stone-400"
+                  }`}
+                />
+              ))}
+            </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleAutoSpeak}
-            title="Toggle browser TTS voice for agent replies"
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              autoSpeak
-                ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
-                : "border-zinc-700 bg-zinc-950 text-zinc-400"
-            }`}
-          >
-            {autoSpeak ? (
-              <>
-                <Volume2 className="h-3.5 w-3.5" /> TTS On
-              </>
-            ) : (
-              <>
-                <VolumeX className="h-3.5 w-3.5" /> TTS Muted
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={callActive ? onEndCall : onStartCall}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
-              callActive
-                ? "bg-rose-500 text-white hover:bg-rose-400"
-                : "bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
-            }`}
-          >
-            {callActive ? (
-              <>
-                <PhoneOff className="h-3.5 w-3.5" /> End Call
-              </>
-            ) : (
-              <>
-                <Phone className="h-3.5 w-3.5" /> Start Call
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Target & Goal Inputs */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <input
-          type="text"
-          value={targetBusiness}
-          onChange={(e) => onChangeTargetBusiness(e.target.value)}
-          placeholder="Target business / doctor..."
-          className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-        />
-        <input
-          type="text"
-          value={goal}
-          onChange={(e) => onChangeGoal(e.target.value)}
-          placeholder="Goal for this call..."
-          className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none sm:col-span-2"
-        />
-      </div>
-
-      {/* Mazed Percept-1 LiveKit Bridge or Local Browser Speech Fallback */}
-      <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs">
-            <Radio
-              className={`h-4 w-4 ${
-                perceptStatus === "connected"
-                  ? "animate-pulse text-emerald-400"
-                  : perceptStatus === "connecting"
-                    ? "animate-spin text-amber-300"
-                    : "text-violet-400"
-              }`}
-            />
-            <div>
-              <p className="font-semibold text-zinc-100">
-                Mazed Percept-1{" "}
-                <span className="text-[11px] font-normal text-zinc-400">
-                  (
-                  {perceptStatus === "connected"
-                    ? "Live Full-Duplex Audio + Vision"
-                    : perceptStatus === "connecting"
-                      ? "Connecting to LiveKit Room..."
-                      : perceptConfigured
-                        ? "Ready to Connect"
-                        : "Add LIVEKIT_* vars in .env.local"}
-                  )
-                </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-[15px] font-semibold tracking-tight text-[#111110]">
+                  {targetBusiness}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowGoalEditor((v) => !v)}
+                  title="Edit call target & goal"
+                  className="rounded-md p-1 text-[#6B6963] transition hover:bg-[#F3F1EC] hover:text-[#111110]"
+                >
+                  <Pencil className="h-3 w-3" strokeWidth={1.75} />
+                </button>
+              </div>
+              <p className="truncate text-xs text-[#6B6963]">
+                {isLive ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#15803D]" />
+                    <span className="tabular-nums font-mono text-[11px] font-medium text-[#15803D]">
+                      {elapsedLabel}
+                    </span>
+                    <span>· {goal}</span>
+                  </span>
+                ) : (
+                  <span>{goal}</span>
+                )}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Hardware Audio / Vision Controls */}
+          <div className="flex items-center gap-1.5">
             {perceptStatus === "connected" ? (
               <>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                    perceptAgentJoined
+                      ? "bg-[#EEF9F1] text-[#15803D]"
+                      : "bg-[#FEF7E6] text-[#B45309]"
+                  }`}
+                >
+                  {perceptAgentJoined ? "Voice Agent Active" : "Joining room…"}
+                </span>
+
                 <button
                   type="button"
                   onClick={onTogglePerceptMic}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                     perceptMicEnabled
-                      ? "bg-emerald-500/20 text-emerald-300"
-                      : "bg-zinc-800 text-zinc-400"
+                      ? "border-stone-200 bg-white text-[#111110] hover:bg-stone-50"
+                      : "border-rose-200 bg-rose-50 text-rose-700"
                   }`}
                 >
                   {perceptMicEnabled ? (
                     <>
-                      <Mic className="h-3.5 w-3.5" /> Mic Live
+                      <Mic className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Mic On</span>
                     </>
                   ) : (
                     <>
-                      <MicOff className="h-3.5 w-3.5" /> Mic Off
+                      <MicOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Muted</span>
                     </>
                   )}
                 </button>
@@ -321,254 +368,365 @@ export function CallPanel({
                 <button
                   type="button"
                   onClick={onTogglePerceptCamera}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                     perceptCameraShared
-                      ? "bg-amber-400/20 text-amber-200"
-                      : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                      ? "border-amber-200 bg-amber-50 text-amber-900"
+                      : "border-stone-200 bg-white text-[#6B6963] hover:text-[#111110]"
                   }`}
                 >
                   {perceptCameraShared ? (
                     <>
-                      <Video className="h-3.5 w-3.5" /> Vision Cam Shared
+                      <Video className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Vision On</span>
                     </>
                   ) : (
                     <>
-                      <VideoOff className="h-3.5 w-3.5" /> Share Vision Cam
+                      <VideoOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Share Cam</span>
+                    </>
+                  )}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                    micListening
+                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      : "border-stone-200 bg-white text-[#111110] hover:bg-stone-50"
+                  }`}
+                >
+                  {micListening ? (
+                    <>
+                      <MicOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Stop Mic</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Listen Mic</span>
                     </>
                   )}
                 </button>
 
                 <button
                   type="button"
-                  onClick={onDisconnectPercept}
-                  className="rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/30"
+                  onClick={onToggleAutoSpeak}
+                  title="Toggle browser spoken voice for local fallback"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white text-[#6B6963] transition hover:text-[#111110]"
                 >
-                  Disconnect
+                  {autoSpeak ? (
+                    <Volume2 className="h-3.5 w-3.5 text-[#111110]" />
+                  ) : (
+                    <VolumeX className="h-3.5 w-3.5" />
+                  )}
                 </button>
               </>
-            ) : (
-              <button
-                type="button"
-                disabled={perceptStatus === "connecting"}
-                onClick={onConnectPercept}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-violet-400 disabled:opacity-50"
-              >
-                <Radio className="h-3.5 w-3.5" />
-                {perceptStatus === "connecting"
-                  ? "Connecting..."
-                  : "Connect Percept-1"}
-              </button>
             )}
           </div>
         </div>
 
-        {perceptError && (
-          <p className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
-            {perceptError}
+        {/* Collapsible Target / Goal Editor */}
+        <AnimatePresence>
+          {showGoalEditor && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.18 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-stone-200 bg-[#FAF9F6] p-3 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={targetBusiness}
+                  onChange={(e) => onChangeTargetBusiness(e.target.value)}
+                  placeholder="Business or doctor"
+                  className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-[#111110] focus:border-[#111110] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={goal}
+                  onChange={(e) => onChangeGoal(e.target.value)}
+                  placeholder="Goal for this call"
+                  className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs text-[#111110] focus:border-[#111110] focus:outline-none sm:col-span-2"
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {(perceptError || micError) && (
+          <p className="mt-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-800">
+            {perceptError || micError}
           </p>
         )}
       </div>
 
-      {/* Mazed Legacy Embed OR Local Browser Speech Fallback */}
-      {mazedEmbedUrl ? (
-        <div className="overflow-hidden rounded-xl border border-violet-500/40 bg-zinc-950">
-          <div className="flex items-center justify-between bg-violet-500/10 px-3 py-1 text-[11px] font-semibold text-violet-300">
-            <span>Mazed Live Voice/Video Call Bridge</span>
-            <span>Connected</span>
-          </div>
-          <iframe
-            src={mazedEmbedUrl}
-            allow="microphone; camera"
-            className="h-36 w-full border-0"
-            title="Mazed Voice Agent"
-          />
+      {/* Pinned Calendar & Coaching Strip */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 border-b px-6 py-2.5 text-xs transition-colors ${
+          guidanceTone === "conflict"
+            ? "border-amber-200/80 bg-[#FEF7E6] text-[#92400E]"
+            : guidanceTone === "confirmed"
+              ? "border-emerald-200/80 bg-[#EEF9F1] text-[#166534]"
+              : "border-stone-200/70 bg-[#F7F6F3] text-[#111110]"
+        }`}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          {guidanceTone === "conflict" ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#B45309]" />
+          ) : guidanceTone === "confirmed" ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+          ) : (
+            <Calendar className="h-4 w-4 shrink-0 text-[#6B6963]" />
+          )}
+          <p className="text-[13px] font-medium leading-snug">{lastGuidance}</p>
         </div>
-      ) : perceptStatus !== "connected" ? (
-        <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-[11px] text-zinc-400">
-          <span>
-            Fallback Bridge:{" "}
-            <strong className="text-zinc-200">
-              Browser Mic + TTS Active
-            </strong>
-          </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {suggestedSigns.length > 0 && (
+            <div className="hidden items-center gap-1 sm:flex">
+              <span className="text-[10px] font-semibold uppercase tracking-wider opacity-60">
+                Suggested:
+              </span>
+              {suggestedSigns.slice(0, 3).map((s) => (
+                <span
+                  key={s}
+                  className="rounded-full border border-black/10 bg-white/80 px-2 py-0.5 text-[11px] font-medium text-[#111110]"
+                >
+                  {CLEAN_SIGN_NAMES[s]}
+                </span>
+              ))}
+            </div>
+          )}
           <button
             type="button"
-            onClick={toggleMic}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition ${
-              micListening
-                ? "bg-rose-500/20 text-rose-300"
-                : "bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
-            }`}
+            onClick={onOpenScheduleDrawer}
+            className="text-[11px] font-semibold underline decoration-black/20 underline-offset-4 transition hover:decoration-black/60"
           >
-            {micListening ? (
-              <>
-                <MicOff className="h-3 w-3" /> Listening...
-              </>
-            ) : (
-              <>
-                <Mic className="h-3 w-3" /> Listen (Judge Mic)
-              </>
-            )}
+            Schedule ({calendar.length})
           </button>
-        </div>
-      ) : null}
-
-      {micError && (
-        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
-          {micError}
-        </p>
-      )}
-
-      {/* High-Contrast Grok Guidance Banner */}
-      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-        <div className="flex items-start gap-2">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-          <div className="flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              Grok Live Steering Prompt
-            </p>
-            <p className="mt-0.5 text-sm font-semibold text-zinc-100">
-              {lastGuidance}
-            </p>
-            {suggestedSigns.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {suggestedSigns.map((s) => (
-                  <span
-                    key={s}
-                    className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200"
-                  >
-                    Suggested: {GESTURE_META[s].emoji}{" "}
-                    {GESTURE_META[s].shortLabel}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       </div>
 
-      {/* Live Captions Transcript */}
-      <div className="flex h-64 flex-col gap-2 overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-3">
-        {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center text-xs text-zinc-500">
-            <p>No call events yet.</p>
-            <p className="mt-1">
-              Click <strong className="text-emerald-400">Start Call</strong> to
-              let Grok check your calendar and open the conversation.
+      {/* Chronological Call Transcript & Inline Outcomes */}
+      <div className="studio-scroll flex-1 space-y-4 overflow-y-auto px-6 py-5">
+        {messages.length === 0 && bookedEvents.length === 0 && emails.length === 0 ? (
+          <div className="flex h-full min-h-[220px] flex-col items-center justify-center px-6 text-center">
+            <p className="font-serif text-2xl italic text-[#111110]">
+              Ready to speak for you.
+            </p>
+            <p className="mt-2 max-w-[42ch] text-xs leading-relaxed text-[#6B6963]">
+              Start the call above. Everything{" "}
+              <span className="font-medium text-[#111110]">
+                {targetBusiness}
+              </span>{" "}
+              says appears on the left; everything Unmute relays for you appears
+              on the right.
             </p>
           </div>
         ) : (
-          messages.map((m) => {
-            const isAgent = m.speaker === "agent";
-            const isSign = m.speaker === "user_sign";
-            const isReceptionist = m.speaker === "receptionist";
-            return (
-              <div
-                key={m.id}
-                className={`rounded-xl px-3 py-2 text-sm ${
-                  isAgent
-                    ? "border border-sky-500/30 bg-sky-500/10 text-sky-100"
-                    : isSign
-                      ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-100"
-                      : isReceptionist
-                        ? "border border-zinc-700 bg-zinc-900 text-zinc-100"
-                        : "bg-zinc-900/50 text-xs text-zinc-400"
-                }`}
-              >
-                <div className="mb-0.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider opacity-75">
-                  <span>
-                    {isAgent
-                      ? "Grok Voice Agent"
-                      : isSign
-                        ? "Your Sign / Whisper"
-                        : isReceptionist
-                          ? "Receptionist (Live Captions)"
-                          : "System"}
-                  </span>
-                  {m.tone === "confirmed" && (
-                    <span className="inline-flex items-center gap-1 text-emerald-300">
-                      <CheckCircle2 className="h-3 w-3" /> Confirmed
+          <AnimatePresence initial={false}>
+            {messages.map((m) => {
+              if (m.speaker === "system") {
+                return (
+                  <motion.div
+                    key={m.id}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="py-1 text-center font-mono text-[11px] text-[#6B6963]"
+                  >
+                    {m.text}
+                  </motion.div>
+                );
+              }
+
+              if (m.speaker === "user_sign") {
+                return (
+                  <motion.div
+                    key={m.id}
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                    className="flex items-center gap-3 py-1"
+                  >
+                    <div className="h-px flex-1 bg-stone-200/70" />
+                    <span className="text-[11px] font-medium text-[#6B6963]">
+                      You relayed ·{" "}
+                      <span className="text-[#111110]">
+                        {m.gesture ? CLEAN_SIGN_NAMES[m.gesture] : m.text}
+                      </span>
                     </span>
-                  )}
-                </div>
-                <p className="leading-snug">{m.text}</p>
-              </div>
-            );
-          })
+                    <div className="h-px flex-1 bg-stone-200/70" />
+                  </motion.div>
+                );
+              }
+
+              const isAgent = m.speaker === "agent";
+              return (
+                <motion.div
+                  key={m.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className={`flex flex-col ${
+                    isAgent ? "items-end" : "items-start"
+                  }`}
+                >
+                  <span className="mb-1 px-1 text-[11px] font-medium text-[#6B6963]">
+                    {isAgent ? "Spoken for you" : targetBusiness}
+                  </span>
+                  <div
+                    className={`max-w-[78%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed ${
+                      isAgent
+                        ? "rounded-tr-sm bg-[#111110] text-white"
+                        : "rounded-tl-sm bg-[#F3F2EE] text-[#111110]"
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
         )}
+
         {interimText && (
-          <div className="rounded-xl border border-dashed border-zinc-700 px-3 py-2 text-xs italic text-zinc-400">
-            Hearing: &ldquo;{interimText}&rdquo;
+          <div className="flex flex-col items-start">
+            <span className="mb-1 px-1 text-[11px] font-medium text-[#6B6963]">
+              {targetBusiness} · listening
+            </span>
+            <div className="max-w-[78%] rounded-2xl rounded-tl-sm border border-dashed border-stone-300 bg-[#FAF9F6] px-4 py-2.5 text-sm italic text-[#6B6963]">
+              {interimText}
+            </div>
           </div>
         )}
+
+        {/* Inline Autonomous Outcome Receipts (Calendar Booking + Confirmation Email) */}
+        {bookedEvents.map((ev) => (
+          <motion.div
+            key={`inline-${ev.id}`}
+            initial={{ opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            className="mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-[#F3FBF6] p-3.5"
+          >
+            <div className="flex min-w-0 items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#111110]">
+                  {ev.title}
+                </p>
+                <p className="tabular-nums mt-0.5 font-mono text-[11px] text-[#166534]">
+                  {ev.date} · {ev.startTime}–{ev.endTime}
+                </p>
+                {ev.location && (
+                  <p className="truncate text-[11px] text-[#6B6963]">
+                    {ev.location}
+                  </p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => downloadIcs(ev)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#111110] transition hover:bg-emerald-50"
+            >
+              <Download className="h-3 w-3" />
+              <span>.ics</span>
+            </button>
+          </motion.div>
+        ))}
+
+        {emails.map((em) => (
+          <motion.div
+            key={`inline-${em.id}`}
+            initial={{ opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            className="mx-auto flex max-w-md items-start justify-between gap-3 rounded-2xl border border-stone-200 bg-[#FAF9F6] p-3.5"
+          >
+            <div className="flex min-w-0 items-start gap-2.5">
+              <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#111110]" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#111110]">
+                  {em.subject}
+                </p>
+                <p className="font-mono text-[10px] text-[#6B6963]">
+                  To {em.to}
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-[#6B6963] border border-stone-200">
+              {em.provider === "resend" ? em.status : "Preview"}
+            </span>
+          </motion.div>
+        ))}
+
+        {toolTraces.length > 0 && (
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={onOpenScheduleDrawer}
+              className="rounded-full border border-stone-200/80 bg-[#FAF9F6] px-3 py-1 font-mono text-[10px] text-[#6B6963] transition hover:border-stone-300 hover:text-[#111110]"
+            >
+              {toolTraces.length} agent action
+              {toolTraces.length === 1 ? "" : "s"} logged · Inspect
+            </button>
+          </div>
+        )}
+
         <div ref={bottomRef} />
       </div>
 
-      {/* Dual Quick Inputs: Simulate Receptionist Speech OR User Text Whisper */}
-      <div className="space-y-2">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!receptionistInput.trim() || busy) return;
-            onSendReceptionistLine(receptionistInput.trim());
-            setReceptionistInput("");
-          }}
-          className="flex gap-2"
-        >
-          <input
-            type="text"
-            value={receptionistInput}
-            onChange={(e) => setReceptionistInput(e.target.value)}
-            placeholder="Receptionist says (e.g. 'We have 2 PM or 5 PM today')..."
-            className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
-          />
-          {activePreset && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                onSendReceptionistLine(activePreset.sampleReceptionistLine)
-              }
-              title="Send realistic sample receptionist offer"
-              className="rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-[11px] font-medium text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
-            >
-              Sample Line
-            </button>
-          )}
+      {/* Discrete Demo Testing Bar */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const clean = receptionistInput.trim();
+          if (!clean || busy || perceptStatus === "connecting") return;
+          onSendReceptionistLine(clean);
+          setReceptionistInput("");
+        }}
+        className="flex flex-wrap items-center gap-2 border-t border-stone-200/70 bg-[#FAFAF8] px-6 py-2.5"
+      >
+        <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-[#6B6963]">
+          Test Caller
+        </span>
+        <input
+          type="text"
+          value={receptionistInput}
+          onChange={(e) => setReceptionistInput(e.target.value)}
+          disabled={perceptStatus === "connecting"}
+          placeholder="Simulate receptionist speech (e.g. 'We have 2 PM or 5 PM today')…"
+          className="min-w-[200px] flex-1 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs text-[#111110] placeholder:text-stone-400 focus:border-[#111110] focus:outline-none"
+        />
+        {activePreset && (
           <button
-            type="submit"
-            disabled={busy || !receptionistInput.trim()}
-            className="inline-flex items-center gap-1 rounded-xl bg-sky-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40"
+            type="button"
+            disabled={busy || perceptStatus === "connecting"}
+            onClick={() =>
+              onSendReceptionistLine(activePreset.sampleReceptionistLine)
+            }
+            className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#111110] transition hover:bg-stone-100 disabled:opacity-45"
           >
-            <Send className="h-3.5 w-3.5" /> Incoming
+            Sample offer
           </button>
-        </form>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!userWhisperInput.trim() || busy) return;
-            onSendUserText(userWhisperInput.trim());
-            setUserWhisperInput("");
-          }}
-          className="flex gap-2"
+        )}
+        <button
+          type="submit"
+          disabled={
+            busy ||
+            perceptStatus === "connecting" ||
+            !receptionistInput.trim()
+          }
+          aria-label="Send simulated receptionist line"
+          className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#111110] text-white transition hover:bg-[#2a2a28] disabled:opacity-30"
         >
-          <input
-            type="text"
-            value={userWhisperInput}
-            onChange={(e) => setUserWhisperInput(e.target.value)}
-            placeholder="Optional typed whisper (exact name, ÖGK number, custom instruction)..."
-            className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={busy || !userWhisperInput.trim()}
-            className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-40"
-          >
-            <Send className="h-3.5 w-3.5" /> Speak for Me
-          </button>
-        </form>
-      </div>
+          <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
+        </button>
+      </form>
     </section>
   );
 }
