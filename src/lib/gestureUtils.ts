@@ -14,7 +14,7 @@ export const GESTURE_META: Record<
   Thumb_Up: { emoji: "👍", shortLabel: "Yes" },
   Thumb_Down: { emoji: "👎", shortLabel: "No" },
   Open_Palm: { emoji: "👋", shortLabel: "Wave" },
-  Closed_Fist: { emoji: "✊", shortLabel: "Wait" },
+  Closed_Fist: { emoji: "✊", shortLabel: "Stop" },
   Pointing_Up: { emoji: "☝️", shortLabel: "1" },
   Victory: { emoji: "✌️", shortLabel: "Thanks" },
   ILoveYou: { emoji: "🤟", shortLabel: "Bye" },

@@ -68,6 +68,7 @@ interface SignCameraProps {
   customSigns: CustomSignMap;
   onUpdateCustomSigns: (next: CustomSignMap) => void;
   onSignTrigger: (event: SignEvent) => void;
+  onSigningStart?: () => void;
   onSendWhisper: (text: string) => void;
   onCameraSnap: (imageBase64: string, prompt: string) => void;
   suggestedSigns: GestureKey[];
@@ -460,6 +461,7 @@ export function SignCamera({
   customSigns,
   onUpdateCustomSigns,
   onSignTrigger,
+  onSigningStart,
   onSendWhisper,
   onCameraSnap,
   suggestedSigns,
@@ -507,6 +509,9 @@ export function SignCamera({
   onSignTriggerRef.current = onSignTrigger;
   const onCameraStartedRef = useRef(onCameraStarted);
   onCameraStartedRef.current = onCameraStarted;
+  const onSigningStartRef = useRef(onSigningStart);
+  onSigningStartRef.current = onSigningStart;
+  const wasLiveSigningRef = useRef(false);
   // The last trained sign that was recognised or recorded, shown in the same overlay as the shortcuts.
   const [signSeen, setSignSeen] = useState<{
     label: string;
@@ -1462,9 +1467,8 @@ export function SignCamera({
     setWhisperText("");
   };
 
-  // The bar only appears for a match good enough to send (or a recorded take, percent -1).
-  // No sign or a low match shows nothing over the camera.
-  // Shown from 60% so trained signs are visible; only a sure match (about 80%) is sent.
+  // The bar shows from 60% (or a recorded take, -1); no sign or a low match shows nothing.
+  // Only a sure match (about 80%) is sent.
   const goodEnough = (percent: number) => percent < 0 || percent >= 60;
   const confidence =
     mode === "call" && cameraOn && !setupActive
@@ -1519,6 +1523,14 @@ export function SignCamera({
               connected={connected}
               recordingRef={recordingRef}
               onSeen={(label, detail, percent) => {
+                if (
+                  attentionGateOnRef.current &&
+                  faceDetectorRef.current &&
+                  !attentionTimingRef.current.locked &&
+                  !/\b(saved|take)\b/i.test(detail)
+                ) {
+                  return;
+                }
                 const id = Date.now();
                 setLiveMatch(null);
                 setSignSeen({ label, detail, percent, id });
@@ -1526,9 +1538,42 @@ export function SignCamera({
                 setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
               }}
               onLive={(phrase, percent) => {
+                if (
+                  attentionGateOnRef.current &&
+                  faceDetectorRef.current &&
+                  !attentionTimingRef.current.locked
+                ) {
+                  wasLiveSigningRef.current = false;
+                  setLiveMatch(null);
+                  return;
+                }
+                if (phrase && !wasLiveSigningRef.current) {
+                  wasLiveSigningRef.current = true;
+                  onSigningStartRef.current?.();
+                } else if (!phrase) {
+                  wasLiveSigningRef.current = false;
+                }
                 setLiveMatch(phrase ? { phrase, percent } : null);
               }}
               onWord={(word) => {
+                if (
+                  attentionGateOnRef.current &&
+                  faceDetectorRef.current &&
+                  !attentionTimingRef.current.locked
+                ) {
+                  wasLiveSigningRef.current = false;
+                  setLiveMatch(null);
+                  const id = Date.now();
+                  setSignSeen({
+                    label: "Paused · Look at camera",
+                    detail: `Ignored "${word}" while looking away`,
+                    percent: 0,
+                    id,
+                  });
+                  setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
+                  return;
+                }
+                wasLiveSigningRef.current = false;
                 // A confident trained sign is spoken at once, like a shortcut gesture.
                 setRelayedToast({ label: word, id: Date.now() });
                 onSendWhisper(word);
@@ -1702,7 +1747,6 @@ export function SignCamera({
 
           {cameraOn &&
             !setupActive &&
-            SHORTCUTS_ENABLED &&
             mode === "call" &&
             attentionGateOn &&
             modelStatus === "ready" && (

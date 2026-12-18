@@ -30,6 +30,46 @@ NEXT_API_URL = (
 ).rstrip("/")
 
 
+XAI_API_KEY = os.getenv("XAI_API_KEY", "").strip()
+XAI_BASE_URL = (os.getenv("XAI_BASE_URL") or "https://api.x.ai/v1").rstrip("/")
+XAI_MODEL = os.getenv("XAI_MODEL") or "grok-4.7"
+SIGN_PAUSE_S = 1.0  # a pause this long ends a signed sentence
+SIGNING_CUE_GAP_S = 20.0  # "they're signing" at most this often
+
+INTERPRETER_PROMPT = """You are the sign-language interpreter for {user}, who is deaf and on a phone call.
+You get the signs {user} just made, in order, as short labels (for example "My name is", "David", or "Yes, that sounds good"),
+and the last lines of the call. Turn the signs into ONE short sentence that {user} says, in the first person,
+which fits the conversation: a "Yes" after "Does 3 pm work?" becomes "Yes, 3 pm works for me."
+Add no facts that the signs and the call do not give. Reply with the sentence only."""
+
+
+async def ask_grok(messages: list[dict[str, str]], max_tokens: int = 600) -> str | None:
+    """One Grok chat completion, or None without a key or on any error (the caller falls back)."""
+    if not XAI_API_KEY:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post(
+                f"{XAI_BASE_URL}/chat/completions",
+                headers={"Authorization": f"Bearer {XAI_API_KEY}"},
+                json={"model": XAI_MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": 0.3},
+            )
+            resp.raise_for_status()
+            text = resp.json()["choices"][0]["message"]["content"] or ""
+            return text.strip().strip('"').strip() or None
+    except Exception as exc:
+        logger.warning("Grok call failed: %s", exc)
+        return None
+
+
+async def fetch_trained_phrases() -> list[str]:
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            return sorted((await client.get(f"{NEXT_API_URL}/api/signs")).json().keys())
+    except Exception:
+        return []
+
+
 def _has_custom_target(target_business: str) -> bool:
     cleaned = target_business.strip()
     return bool(cleaned) and cleaned.lower() not in {"live call", "call"}
@@ -40,6 +80,7 @@ def build_instructions(
     target_business: str,
     goal: str,
     user_name: str,
+    phrases: list[str] | None = None,
 ) -> str:
     if mode == "vision":
         return f"""You are Unmute in Vision Assist mode for {user_name}.
@@ -54,22 +95,21 @@ Keep replies natural, direct, and concise. English only."""
         context_lines.append(f"Call topic or goal: {goal.strip()}.")
     context_block = "\n".join(context_lines)
 
-    return f"""You are Unmute, a real-time multimodal voice proxy speaking on behalf of {user_name}, who is deaf or non-verbal and steers you silently in real time using webcam hand signs, head nods/shakes, ASL phrases, and short typed messages.
+    phrase_list = ", ".join(f'"{p}"' for p in (phrases or [])) or "none yet"
+    return f"""You are Unmute, a real-time multimodal voice proxy speaking on behalf of {user_name}, who is deaf or non-verbal and steers you silently in real time with signs on the webcam and, as a last resort, short typed messages.
 {context_block}
+{user_name} can sign: Yes (Thumb_Up), No (Thumb_Down), Stop (Closed_Fist, which silences you), and these trained phrases: {phrase_list}.
 
 RULES:
 1. Introduce yourself warmly and concisely on behalf of {user_name} ("Hi, I'm Unmute, speaking on behalf of {user_name}...").
 2. Keep spoken replies crisp, warm, natural, and brief — like a real phone conversation.
-3. Whenever the other person asks a question or offers choices, immediately call update_user_coaching with a short 1-line summary for {user_name} and highlight the most relevant gestures from:
-   - Thumb_Up / Head_Nod (Yes)
-   - Thumb_Down / Head_Shake (No)
-   - Closed_Fist (Wait / please repeat)
-   - Open_Palm (Wave / Hi / Goodbye)
-   - Fingers_1 .. Fingers_5 (Numbers / options 1-5)
-   - Victory (Thank you)
-4. When a [LIVE USER SIGNAL] or [LIVE USER WHISPER] arrives, voice {user_name}'s intent immediately and naturally to the other person, then call update_user_coaching to keep the live cue current.
+3. Whenever the other person asks a question or offers choices, immediately call update_user_coaching with a 1-line summary for {user_name}, the gestures that fit (Thumb_Up, Thumb_Down), and 2-3 short first-person replies {user_name} could give (for example "Yes, that works", "No, can we do later?", "Could you repeat that?"). If they ask for {user_name}'s personal details, also pass requested_details (full_name, date_of_birth, address, phone, email, insurance_number) so {user_name} can choose to share them; you do not know these details yourself.
+4. When you are told what {user_name} signed, say exactly that to the other person and nothing more. Never answer for {user_name} on your own.
 5. If {user_name} shares their camera mid-call to show you a card, note, or object, look at the video and naturally read or relay the relevant information aloud to the person on the line.
 6. Never fabricate details you were not told or shown. English only."""
+
+
+PERSONAL_DETAILS = {"full_name", "date_of_birth", "address", "phone", "email", "insurance_number"}
 
 
 async def call_next_tool(
@@ -121,15 +161,39 @@ class UnmuteAssistant(Agent):
         self,
         guidance: str,
         suggested_signs: list[str],
+        suggested_replies: list[str] | None = None,
+        requested_details: list[str] | None = None,
         tone: str = "neutral",
     ) -> str:
-        """Update the on-screen live AI cue for the deaf user and highlight the best next gestures.
+        """Update the on-screen live AI cue for the deaf user, highlight the best next gestures and offer replies.
 
         Args:
             guidance: One short sentence summarizing what the other person just asked or offered.
-            suggested_signs: Gesture keys to highlight, e.g. ["Thumb_Up", "Thumb_Down", "Closed_Fist"].
+            suggested_signs: Gesture keys to highlight, e.g. ["Thumb_Up", "Thumb_Down"].
+            suggested_replies: 2-3 short first-person replies the user can pick, e.g. ["Yes, that works", "Could you repeat that?"].
+            requested_details: Personal details the other person asked for, from full_name, date_of_birth, address, phone, email, insurance_number.
             tone: One of neutral, question, conflict, confirmed.
         """
+        details = [d for d in (requested_details or []) if d in PERSONAL_DETAILS]
+        if details:
+            try:
+                await self._room.local_participant.publish_data(
+                    json.dumps({"type": "info_request", "fields": details}).encode("utf-8"),
+                    reliable=True,
+                    topic="unmute.events",
+                )
+            except Exception as exc:
+                logger.warning("Failed publishing info request: %s", exc)
+        replies = [r.strip() for r in (suggested_replies or []) if r and r.strip()][:3]
+        if replies:
+            try:
+                await self._room.local_participant.publish_data(
+                    json.dumps({"type": "reply_options", "options": replies}).encode("utf-8"),
+                    reliable=True,
+                    topic="unmute.events",
+                )
+            except Exception as exc:
+                logger.warning("Failed publishing reply options: %s", exc)
         result = await call_next_tool(
             self._room,
             "update_user_coaching",
@@ -161,11 +225,13 @@ async def entrypoint(ctx: JobContext) -> None:
     goal = str(meta.get("goal") or "")
     user_name = str(meta.get("userName") or "Mike")
 
+    phrases = await fetch_trained_phrases()
     instructions = build_instructions(
         mode=mode,
         target_business=target_business,
         goal=goal,
         user_name=user_name,
+        phrases=phrases,
     )
 
     assistant = UnmuteAssistant(room=ctx.room, instructions=instructions)
@@ -189,7 +255,60 @@ async def entrypoint(ctx: JobContext) -> None:
         )
     )
 
+    # Our own replies run one at a time, so two signs close together never talk over each other.
+    speak_lock = asyncio.Lock()
+    transcript: list[str] = []  # last lines of the call, for the interpreter
+    pending_signs: list[str] = []
+    sign_seq = 0
+    last_cue = 0.0
+
+    async def speak(instructions: str) -> None:
+        async with speak_lock:
+            await session.generate_reply(instructions=instructions)
+
+    @session.on("conversation_item_added")
+    def on_item_added(ev: Any) -> None:
+        text = (getattr(ev.item, "text_content", None) or "").strip()
+        role = getattr(ev.item, "role", "")
+        if text and role in ("user", "assistant"):
+            transcript.append(f"{'Caller' if role == 'user' else user_name}: {text}")
+            del transcript[:-12]
+
+    async def interpret_after_pause(seq: int) -> None:
+        await asyncio.sleep(SIGN_PAUSE_S)
+        if seq != sign_seq or not pending_signs:
+            return  # more signs came, or Stop cleared them
+        signs = pending_signs.copy()
+        pending_signs.clear()
+        sentence = await ask_grok([
+            {"role": "system", "content": INTERPRETER_PROMPT.format(user=user_name)},
+            {"role": "user", "content": "Call so far:\n" + ("\n".join(transcript) or "(just started)")
+                + "\n\nSigns: " + " | ".join(signs)},
+        ])
+        if seq != sign_seq:
+            return  # Stop came while Grok was thinking
+        await publish_room_event({
+            "type": "interpreted",
+            "signs": signs,
+            "text": sentence or " ".join(signs),
+            "by": "grok" if sentence else "percept",
+        })
+        if sentence:
+            await speak(f'Say exactly this to the other person, word for word, and nothing else: "{sentence}"')
+        else:
+            await speak(
+                f"{user_name} just signed, in order: {' | '.join(signs)}. Say it to the other person as one short, "
+                "natural first-person sentence that fits the conversation. Add no facts."
+            )
+
+    def queue_sign(label: str) -> None:
+        nonlocal sign_seq
+        sign_seq += 1
+        pending_signs.append(label)
+        asyncio.create_task(interpret_after_pause(sign_seq))
+
     async def handle_control_packet(packet: rtc.DataPacket) -> None:
+        nonlocal sign_seq, last_cue
         if packet.topic != "unmute.control":
             return
         try:
@@ -198,74 +317,51 @@ async def entrypoint(ctx: JobContext) -> None:
             return
 
         msg_type = payload.get("type")
-        if msg_type == "sign":
-            gesture = payload.get("gesture", "")
-            meaning = payload.get("meaning", "")
-            signal_text = (
-                f"[LIVE USER SIGNAL] {user_name} just signed '{gesture}' "
-                f'meaning: "{meaning}". Speak this naturally on the call.'
-            )
-            chat_ctx = assistant.chat_ctx.copy()
-            chat_ctx.add_message(role="system", content=signal_text)
-            await assistant.update_chat_ctx(chat_ctx)
-            await session.generate_reply(
-                instructions=(
-                    f"Voice {user_name}'s live signal ({gesture}: {meaning}) naturally to the other person. "
-                    "Thumb_Up/Head_Nod = Yes. Thumb_Down/Head_Shake = No. "
-                    "Closed_Fist = ask them to hold on or repeat. "
-                    "Open_Palm = wave hello or goodbye depending on context. "
-                    "Fingers_1..Fingers_5 = numbers or options 1-5. "
-                    "Keep it concise and call update_user_coaching if useful."
-                )
-            )
+        if msg_type == "sign" and payload.get("gesture") == "Closed_Fist":
+            # Stop: drop what is waiting and cut the current speech. Not behind the lock.
+            sign_seq += 1
+            pending_signs.clear()
+            session.interrupt(force=True)
+            await publish_room_event({"type": "stopped"})
+        elif msg_type == "sign":
+            meaning = str(payload.get("meaning") or payload.get("gesture") or "").strip()
+            if meaning:
+                queue_sign(meaning)
         elif msg_type == "whisper":
-            whisper = str(payload.get("text") or "").strip()
-            if not whisper:
+            text = str(payload.get("text") or "").strip()
+            if text:
+                queue_sign(text)
+        elif msg_type == "signing_started":
+            now = asyncio.get_running_loop().time()
+            if speak_lock.locked() or pending_signs or now - last_cue < SIGNING_CUE_GAP_S:
                 return
-            chat_ctx = assistant.chat_ctx.copy()
-            chat_ctx.add_message(
-                role="system",
-                content=f'[LIVE USER WHISPER] {user_name} signed/typed: "{whisper}"',
-            )
-            await assistant.update_chat_ctx(chat_ctx)
-            await session.generate_reply(
-                instructions=(
-                    f"Relay {user_name}'s message naturally in conversation: {whisper}. "
-                    "Call update_user_coaching if helpful."
-                )
-            )
+            last_cue = now
+            await speak(f"Say only this, briefly: \"One moment, {user_name} is signing.\"")
         elif msg_type == "receptionist_text":
             spoken = str(payload.get("text") or "").strip()
             if not spoken:
                 return
+            transcript.append(f"Caller: {spoken}")
             chat_ctx = assistant.chat_ctx.copy()
-            chat_ctx.add_message(
-                role="system",
-                content=f'[CALLER SAID] "{spoken}"',
-            )
+            chat_ctx.add_message(role="system", content=f'[CALLER SAID] "{spoken}"')
             await assistant.update_chat_ctx(chat_ctx)
-            await session.generate_reply(
-                instructions=(
-                    "The person on the line just said the message above. "
-                    "Reply briefly and naturally on behalf of the user, and call update_user_coaching "
-                    "with a 1-line summary and suggested signs."
-                )
+            await speak(
+                "The person on the line just said the message above. Do not answer for the user: "
+                "call update_user_coaching with a 1-line summary, suggested signs and 2-3 suggested replies."
             )
         elif msg_type == "mode":
             next_mode = str(payload.get("mode") or "call")
-            next_instructions = build_instructions(
+            await assistant.update_instructions(build_instructions(
                 mode=next_mode,
                 target_business=target_business,
                 goal=goal,
                 user_name=user_name,
-            )
-            await assistant.update_instructions(next_instructions)
+                phrases=phrases,
+            ))
             if next_mode == "vision":
-                await session.generate_reply(
-                    instructions=(
-                        f"Tell {user_name} briefly that Vision Assist is active "
-                        "and you can see what they show the camera."
-                    )
+                await speak(
+                    f"Tell {user_name} briefly that Vision Assist is active "
+                    "and you can see what they show the camera."
                 )
 
     @ctx.room.on("data_received")
