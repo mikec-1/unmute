@@ -132,11 +132,21 @@ a clip of a few seconds from Dr. Bill Vicars (ASL University).
 The sign descriptions come from the video listings and were not reviewed by a
 Deaf signer. Watch the clips and copy the signer, not the text.
 
-## Changing the phrase list
+## Adding a new word or movement
 
-The phrases are the `PHRASES` list at the top of
-`src/components/AslComposer.tsx`. Add a phrase there and it appears in
-**Teach signs**. Any movement can be taught.
+1. In **ASL words** mode type the word in the **new word** box at the bottom
+   of the camera and press **Add word** (or Enter).
+2. A button for it appears and recording starts. Sign it three times, with
+   your hands down between takes, then press the button to stop.
+3. Export and commit your takes as in `data/signs/README.md`. Everyone who
+   pulls them gets the new word too.
+
+The text you type is what lands in the message box, so write it the way it
+should be spoken. Any movement can be taught. The **×** next to a word you
+added deletes your takes of it, and the word too if nobody else has takes.
+
+The five starting phrases are the `PHRASES` list at the top of
+`src/components/AslComposer.tsx`.
 
 ## Tests
 

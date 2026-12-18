@@ -486,9 +486,9 @@ export function SignCamera({
   const onSignTriggerRef = useRef(onSignTrigger);
   onSignTriggerRef.current = onSignTrigger;
   const onCameraStartedRef = useRef(onCameraStarted);
-  const [asl, setAsl] = useState(false);
-  // ASL words and teaching run locally, so they do not start a Percept session.
-  onCameraStartedRef.current = asl ? undefined : onCameraStarted;
+  onCameraStartedRef.current = onCameraStarted;
+  // Where the wrist was when a shortcut hold began: a shortcut needs a still hand, a trained sign moves.
+  const holdOriginRef = useRef({ x: 0, y: 0 });
 
   const [cameraOn, setCameraOn] = useState(false);
   const cameraOnRef = useRef(false);
@@ -813,12 +813,6 @@ export function SignCamera({
   useEffect(() => {
     // Run during call mode, and also while camera setup is active (any mode)
     if (!cameraOn || (mode !== "call" && !setupActive)) return;
-    if (asl && !setupActive) {
-      holdStateRef.current = {gesture: null, startedAt: 0, lastFiredAt: 0};
-      setLiveGesture(null);
-      setHoldProgress(0);
-      return;
-    }
     let cancelled = false;
 
     async function initMediaPipe() {
@@ -1069,7 +1063,6 @@ export function SignCamera({
               frameCountRef.current += 1;
               const faceDetector = faceDetectorRef.current;
               if (
-                !asl &&
                 faceDetector &&
                 frameCountRef.current % 2 === 0
               ) {
@@ -1135,6 +1128,19 @@ export function SignCamera({
                 setLiveGesture(detected);
                 if (now - hs.lastFiredAt < COOLDOWN_MS) {
                   setHoldProgress(0);
+                } else if (
+                  hs.gesture === detected &&
+                  landmarks &&
+                  Math.hypot(
+                    landmarks[0].x - holdOriginRef.current.x,
+                    landmarks[0].y - holdOriginRef.current.y
+                  ) >
+                    (hm?.span ?? 0.2) * 0.6
+                ) {
+                  // The hand travelled: that is a trained sign in progress, not a held shortcut.
+                  hs.startedAt = now;
+                  holdOriginRef.current = { x: landmarks[0].x, y: landmarks[0].y };
+                  setHoldProgress(5);
                 } else if (hs.gesture === detected) {
                   const elapsed = now - hs.startedAt;
                   const pct = Math.min(100, (elapsed / HOLD_DURATION_MS) * 100);
@@ -1163,6 +1169,8 @@ export function SignCamera({
                 } else {
                   hs.gesture = detected;
                   hs.startedAt = now;
+                  if (landmarks)
+                    holdOriginRef.current = { x: landmarks[0].x, y: landmarks[0].y };
                   setHoldProgress(5);
                 }
               } else {
@@ -1188,7 +1196,7 @@ export function SignCamera({
         rafRef.current = null;
       }
     };
-  }, [cameraOn, mode, setupActive, asl]);
+  }, [cameraOn, mode, setupActive]);
 
   useEffect(() => {
     return () => {
@@ -1336,18 +1344,6 @@ export function SignCamera({
         </div>
       </div>
 
-      {mode === "call" && !setupActive && (
-        <div className="flex shrink-0 gap-1 border-b border-white/10 px-3 py-1.5" role="group" aria-label="Camera recognition">
-          {["Shortcuts", "ASL words"].map((label, index) => (
-            <button type="button" key={label} aria-pressed={asl === Boolean(index)}
-              className="flex-1 border border-white/20 px-2 py-1 text-xs font-medium text-white/70 aria-pressed:border-white aria-pressed:bg-white aria-pressed:text-[var(--booth)]"
-              onClick={() => {setErrorMsg(null); setAsl(Boolean(index));}}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="relative min-h-0 flex-1 overflow-hidden bg-black lg:min-h-[calc(100dvh-8rem)]">
         <video
           ref={videoRef}
@@ -1429,7 +1425,7 @@ export function SignCamera({
         </AnimatePresence>
 
         <AnimatePresence>
-          {liveGesture && mode === "call" && !setupActive && !asl && (
+          {liveGesture && mode === "call" && !setupActive && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -1521,12 +1517,9 @@ export function SignCamera({
       )}
 
       <div
-        className={`${
-          // In ASL words mode the controls float over the camera picture instead of taking room below it.
-          asl && mode === "call"
-            ? "absolute inset-x-0 bottom-0 z-10 px-3 py-2"
-            : "shrink-0 space-y-1.5 border-t border-white/10 bg-[var(--booth)] px-3 py-2"
-        } ${setupActive ? "hidden" : ""}`}
+        className={`shrink-0 space-y-1.5 border-t border-white/10 bg-[var(--booth)] px-3 py-2 ${
+          setupActive ? "hidden" : ""
+        }`}
       >
         {mode === "vision" ? (
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
@@ -1552,8 +1545,6 @@ export function SignCamera({
               {busy ? "…" : "Analyze"}
             </button>
           </div>
-        ) : asl ? (
-          <AslComposer video={videoRef} active={cameraOn && !setupActive} connected={connected} busy={busy} send={onAslMessage} />
         ) : (
           <div className={`flex flex-col ${callLive ? "gap-2" : "gap-1.5"}`}>
             <div className={`flex ${callLive ? "gap-1.5" : "gap-1"}`}>
@@ -1638,6 +1629,16 @@ export function SignCamera({
                 />
               </button>
             </form>
+            {/* Trained signs run next to the shortcuts and land in the message box above. */}
+            <AslComposer
+              video={videoRef}
+              active={cameraOn && !setupActive}
+              onWord={(word) => {
+                // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
+                if (performance.now() - holdStateRef.current.lastFiredAt < 2500) return;
+                setWhisperText((prev) => `${prev.trimEnd()} ${word}`.trim());
+              }}
+            />
           </div>
         )}
       </div>
