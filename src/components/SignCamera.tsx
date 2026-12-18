@@ -1129,6 +1129,8 @@ export function SignCamera({
               frameCountRef.current += 1;
               const faceDetector = faceDetectorRef.current;
               let latestHeadMotion: "Head_Nod" | "Head_Shake" | null = null;
+              // Head moves made while a hand is up belong to the sign, not to a Yes or No.
+              if (landmarks?.length) headHistoryRef.current = [];
 
               if (
                 faceDetector &&
@@ -1305,7 +1307,8 @@ export function SignCamera({
                   setSignSeen({
                     label: meaning,
                     detail: latestHeadMotion === "Head_Nod" ? "Head nod" : "Head shake",
-                    percent: 100,
+                    // A head move has no match percent: the ring shows a dash.
+                    percent: -1,
                     id: seenId,
                   });
                   setTimeout(
@@ -1461,31 +1464,30 @@ export function SignCamera({
     setWhisperText("");
   };
 
+  // The bar shows from 60% (or a recorded take, -1); no sign or a low match shows nothing.
+  // Only a sure match (about 80%) is sent.
+  const goodEnough = (percent: number) => percent < 0 || percent >= 60;
   const confidence =
     mode === "call" && cameraOn && !setupActive
-      ? liveMatch
+      ? liveMatch && goodEnough(liveMatch.percent)
         ? {
             label: liveMatch.phrase,
             detail: "Closest phrase",
             percent: liveMatch.percent,
           }
-        : signSeen
+        : signSeen && goodEnough(signSeen.percent)
           ? {
               label: signSeen.label,
               detail: signSeen.detail,
               percent: signSeen.percent,
             }
-          : liveGesture
+          : SHORTCUTS_ENABLED && liveGesture
             ? {
                 label: CLEAN_LABELS[liveGesture],
                 detail: customSigns[liveGesture] || "Recognition confidence",
                 percent: gestureScore,
               }
-            : {
-                label: "No sign",
-                detail: "Recognition confidence",
-                percent: 0,
-              }
+            : null
       : null;
   const ringPercent = confidence && confidence.percent > 0 ? confidence.percent : 0;
   const ringOffset =

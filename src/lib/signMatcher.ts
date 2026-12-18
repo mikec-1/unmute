@@ -116,7 +116,10 @@ export const MAX_DISTANCE = 3;
 export const MIN_MARGIN = 0.15;
 // A sure match is spoken at once, so it needs a closer fit than a match that is only shown.
 // shortcut: 2.0 is about a 51% match, a first guess. Set it from distances seen at a real camera.
-export const SURE_DISTANCE = 2;
+// About 80% match. Measured on the recorded takes: 0 wrong or untrained sends at this level, 2 (51%) let some through.
+export const SURE_DISTANCE = 0.67;
+/** The match percent at SURE_DISTANCE: the overlay only shows matches at or above it. */
+export const SURE_PERCENT = Math.round(100 * Math.exp(-SURE_DISTANCE / MAX_DISTANCE));
 
 /** The taught phrase closest to a sign. Phrases with fewer than MIN_TAKES takes are ignored. */
 export function matchSign(sample: number[], taught: Record<string, number[][]>): Match | null {
@@ -159,17 +162,28 @@ export class SignCutter {
     return toSample(this.frames);
   }
 
-  reset(): void { this.frames = []; }
+  // After a 4 s cut with the hands still up, nothing is cut again until they come down.
+  private overflow = false;
+
+  reset(): void { this.frames = []; this.overflow = false; }
 
   /** Feed one frame. Returns "start" when a sign begins, a finished sample, "short" for a blip, or null. */
   push(frame: { features: number[]; active: boolean } | null, t: number): "start" | "short" | number[] | null {
     const active = Boolean(frame?.active);
+    if (this.overflow) {
+      if (active) return null;
+      this.overflow = false;
+    }
     if (active && frame) {
       const first = this.frames.length === 0;
       if (first) this.startedAt = t;
       this.frames.push(frame.features);
       this.lastActiveAt = t;
       if (t - this.startedAt < SignCutter.MAX_MS) return first ? "start" : null;
+      // Held up too long (a hand resting on the chin, a phone): drop it, never match it.
+      this.frames = [];
+      this.overflow = true;
+      return "short";
     } else if (this.frames.length === 0 || t - this.lastActiveAt < SignCutter.GAP_MS) {
       return null;
     }
