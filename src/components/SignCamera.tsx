@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AslComposer } from "./AslComposer";
 import {
   Camera,
   CameraOff,
@@ -21,6 +22,8 @@ import type {
 } from "@/lib/types";
 
 interface SignCameraProps {
+  onAslMessage: (text: string) => Promise<boolean>;
+  connected: boolean;
   mode: AppMode;
   customSigns: CustomSignMap;
   onUpdateCustomSigns: (next: CustomSignMap) => void;
@@ -48,6 +51,8 @@ const QUICK_FALLBACK_GESTURES: GestureKey[] = [
 ];
 
 export function SignCamera({
+  onAslMessage,
+  connected,
   mode,
   customSigns,
   onUpdateCustomSigns,
@@ -77,6 +82,7 @@ export function SignCamera({
   onSignTriggerRef.current = onSignTrigger;
 
   const [cameraOn, setCameraOn] = useState(false);
+  const [asl, setAsl] = useState(false);
   const [modelStatus, setModelStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
@@ -137,7 +143,12 @@ export function SignCamera({
 
   // Load MediaPipe GestureRecognizer dynamically in the browser
   useEffect(() => {
-    if (!cameraOn || mode !== "call") return;
+    if (!cameraOn || mode !== "call" || asl) {
+      holdStateRef.current = {gesture: null, startedAt: 0, lastFiredAt: 0};
+      setLiveGesture(null);
+      setHoldProgress(0);
+      return;
+    }
     let cancelled = false;
 
     async function initMediaPipe() {
@@ -263,7 +274,7 @@ export function SignCamera({
         rafRef.current = null;
       }
     };
-  }, [cameraOn, mode]);
+  }, [cameraOn, mode, asl]);
 
   useEffect(() => {
     return () => {
@@ -330,6 +341,17 @@ export function SignCamera({
         </button>
       </div>
 
+      {mode === "call" && (
+        <div className="flex gap-1 rounded-xl bg-zinc-950 p-1" role="group" aria-label="Camera recognition">
+          {["Shortcuts", "ASL words"].map((label, index) => (
+            <button type="button" key={label} aria-pressed={asl === Boolean(index)}
+              className="flex-1 rounded-lg px-2 py-2 text-sm text-zinc-400 aria-pressed:bg-zinc-700 aria-pressed:text-white"
+              onClick={() => {setErrorMsg(null); setLastTriggered(null); setAsl(Boolean(index));}}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {/* Video viewport */}
       <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
         <video
@@ -345,14 +367,13 @@ export function SignCamera({
           <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
             <Camera className="mb-2 h-8 w-8 text-zinc-600" />
             <p className="text-xs text-zinc-400">
-              Start webcam for real-time hand signs &amp; 1–5 fingers, or use the
-              1-click buttons below.
+              {asl && mode === "call" ? "Start the camera and keep both hands and shoulders in view." : "Start the camera or use the controls below."}
             </p>
           </div>
         )}
 
         {/* Model status pill */}
-        {cameraOn && mode === "call" && (
+        {cameraOn && mode === "call" && !asl && (
           <div className="absolute left-2.5 top-2.5 rounded-full bg-zinc-950/80 px-2.5 py-1 text-[11px] font-medium text-zinc-300 backdrop-blur">
             {modelStatus === "loading" && "Loading MediaPipe..."}
             {modelStatus === "ready" && "MediaPipe 30fps Active"}
@@ -361,7 +382,7 @@ export function SignCamera({
         )}
 
         {/* Live detected sign & 700ms hold progress bar */}
-        {liveGesture && mode === "call" && (
+        {liveGesture && mode === "call" && !asl && (
           <div className="absolute inset-x-3 bottom-3 rounded-xl border border-emerald-500/40 bg-zinc-950/90 p-2.5 backdrop-blur">
             <div className="flex items-center justify-between text-xs font-semibold text-emerald-300">
               <span>
@@ -414,6 +435,8 @@ export function SignCamera({
             {busy ? "Analyzing Scene..." : "Capture Scene & Act (Blind Assist)"}
           </button>
         </div>
+      ) : asl ? (
+        <AslComposer video={videoRef} active={cameraOn} connected={connected} busy={busy} send={onAslMessage} />
       ) : (
         <>
           {/* Quick 1-click sign fallback + suggested highlight */}

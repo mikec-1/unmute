@@ -250,9 +250,9 @@ export default function HomePage() {
     });
   };
 
-  const handleUserWhisper = async (text: string) => {
+  const handleUserWhisper = async (text: string, fromASL = false) => {
     if (percept.status === "connected") {
-      await percept.sendWhisper(text);
+      if (!(await percept.sendWhisper(text))) return false;
       setSession((prev) => ({
         ...prev,
         messages: [
@@ -260,18 +260,20 @@ export default function HomePage() {
           {
             id: `whisper-${Date.now()}`,
             speaker: "user_sign",
-            text: `Typed whisper: "${text}"`,
+            text: `${fromASL ? "Reviewed ASL" : "Typed whisper"}: "${text}"`,
             timestamp: new Date().toISOString(),
             tone: "neutral",
           },
         ],
       }));
-      return;
+      return true;
     }
+    if (fromASL) return false;
     await dispatchAgent({
       inputType: "text",
       payload: text,
     });
+    return true;
   };
 
   const handleEndCall = async () => {
@@ -362,6 +364,8 @@ export default function HomePage() {
       <main className="mx-auto grid max-w-[1440px] grid-cols-1 gap-4 p-4 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <SignCamera
+            connected={percept.status === "connected"}
+            onAslMessage={(phrase) => handleUserWhisper(phrase, true)}
             mode={mode}
             customSigns={customSigns}
             onUpdateCustomSigns={setCustomSigns}
