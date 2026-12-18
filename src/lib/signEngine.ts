@@ -27,6 +27,8 @@ export async function startSignEngine(
   video: HTMLVideoElement,
   report: EngineReport,
   signal: AbortSignal,
+  /** Asked every frame: draw the tracked points over the video or not. */
+  showPoints: () => boolean = () => true,
 ): Promise<void> {
   const vision = await import("@mediapipe/tasks-vision");
   const fileset = await vision.FilesetResolver.forVisionTasks(WASM);
@@ -71,7 +73,8 @@ export async function startSignEngine(
     const left = result.leftHandLandmarks[0];
     const right = result.rightHandLandmarks[0];
 
-    if (ctx && draw) {
+    if (ctx && draw && !showPoints()) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    else if (ctx && draw) {
       if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth || 640;
       if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight || 480;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
