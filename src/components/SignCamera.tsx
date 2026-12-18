@@ -76,6 +76,8 @@ interface SignCameraProps {
 // The team recognises only the trained signs in data/signs. The ready-made shortcut gestures
 // (thumbs, numbers, wave, head nod) stay in the code for the camera setup and are off in a call.
 const SHORTCUTS_ENABLED = false;
+// Head nod = Yes and head shake = No stay on in a call, only while no hand is in view.
+const HEAD_YES_NO = true;
 const HOLD_DURATION_MS = 950;
 const COOLDOWN_MS = 2600;
 const HOLD_GRACE_MS = 260;
@@ -966,7 +968,7 @@ export function SignCamera({
           video &&
           recognizer &&
           video.readyState >= 2 &&
-          (setupActive || SHORTCUTS_ENABLED)
+          (setupActive || SHORTCUTS_ENABLED || HEAD_YES_NO)
         ) {
           if (video.currentTime !== lastVideoTime) {
             lastVideoTime = video.currentTime;
@@ -990,6 +992,8 @@ export function SignCamera({
               landmarks,
               handedness
             );
+
+            if (!SHORTCUTS_ENABLED && !setupActiveRef.current) detected = null;
 
             if (setupActiveRef.current) {
               setupSceneTickRef.current += 1;
@@ -1164,7 +1168,9 @@ export function SignCamera({
                     );
                     latestHeadMotion = detectHeadMotion(
                       headHistoryRef.current,
-                      activeCalibration?.faceHeight ?? face.height
+                      activeCalibration?.faceHeight ?? face.height,
+                      // Two direction changes, so one bob of the head while signing is not a Yes.
+                      SHORTCUTS_ENABLED ? 1 : 2
                     );
                   } else {
                     headHistoryRef.current = [];
@@ -1203,6 +1209,7 @@ export function SignCamera({
 
                 let wavedNow = false;
                 if (
+                  SHORTCUTS_ENABLED &&
                   inZone &&
                   landmarks &&
                   landmarks.length >= 21 &&
@@ -1251,6 +1258,7 @@ export function SignCamera({
 
                 if (
                   latestHeadMotion &&
+                  (SHORTCUTS_ENABLED || !landmarks?.length) &&
                   now - hs.lastFiredAt >= COOLDOWN_MS
                 ) {
                   hs.lastFiredAt = now;
@@ -1263,6 +1271,17 @@ export function SignCamera({
                   const meaning =
                     customSignsRef.current[latestHeadMotion] ||
                     GESTURE_META[latestHeadMotion].shortLabel;
+                  // Same overlay and 2.4 s as a trained sign.
+                  const seenId = Date.now();
+                  setSignSeen({
+                    label: meaning,
+                    detail: latestHeadMotion === "Head_Nod" ? "Head nod" : "Head shake",
+                    id: seenId,
+                  });
+                  setTimeout(
+                    () => setSignSeen((s) => (s?.id === seenId ? null : s)),
+                    2400
+                  );
                   setRelayedToast({
                     label: CLEAN_LABELS[latestHeadMotion],
                     id: Date.now(),
