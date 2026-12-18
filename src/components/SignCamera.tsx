@@ -500,8 +500,6 @@ export function SignCamera({
   onSignTriggerRef.current = onSignTrigger;
   const onCameraStartedRef = useRef(onCameraStarted);
   onCameraStartedRef.current = onCameraStarted;
-  // Where the wrist was when a shortcut hold began: a shortcut needs a still hand, a trained sign moves.
-  const holdOriginRef = useRef({ x: 0, y: 0 });
   // The last trained sign that was recognised or recorded, shown in the same overlay as the shortcuts.
   const [signSeen, setSignSeen] = useState<{ label: string; detail: string; id: number } | null>(null);
 
@@ -1443,6 +1441,7 @@ export function SignCamera({
             <AslComposer
               video={videoRef}
               active={cameraOn}
+              connected={connected}
               onSeen={(label, detail) => {
                 const id = Date.now();
                 setSignSeen({ label, detail, id });
@@ -1450,12 +1449,6 @@ export function SignCamera({
                 setTimeout(() => setSignSeen((s) => (s?.id === id ? null : s)), 2400);
               }}
               onWord={(word) => {
-                // A wave already relays "Hi / Goodbye" as a shortcut: do not add the same sign twice.
-                if (
-                  /^(hi|goodbye)$/i.test(word) &&
-                  performance.now() - holdStateRef.current.lastFiredAt < 2500
-                )
-                  return;
                 // A confident trained sign is spoken at once, like a shortcut gesture.
                 setRelayedToast({ label: word, id: Date.now() });
                 onSendWhisper(word);

@@ -29,15 +29,19 @@ const allPhrases = (shared: Taught, own: Taught) =>
  * Recognises trained signs next to the shortcut gestures. A recognised phrase is handed to
  * `onWord`, which puts it in the message box. Nothing is sent from here.
  */
-export function AslComposer({video, active, onWord, onSeen}: {
+export function AslComposer({video, active, connected, onWord, onSeen}: {
   video: RefObject<HTMLVideoElement | null>;
   active: boolean;
+  /** A call is running, so a recognised sign really reaches someone. */
+  connected: boolean;
   onWord: (word: string) => void;
   /** Every recognised or recorded sign, for the overlay on the camera picture. */
   onSeen: (phrase: string, detail: string) => void;
 }) {
   const [status, setStatus] = useState<State>("off");
   const [notice, setNotice] = useState("");
+  const connectedRef = useRef(connected);
+  connectedRef.current = connected;
   const onSeenRef = useRef(onSeen);
   onSeenRef.current = onSeen;
   const onWordRef = useRef(onWord);
@@ -156,7 +160,7 @@ export function AslComposer({video, active, onWord, onSeen}: {
       // A sure match is handed over at once and the camera relays it. An unsure one is only shown.
       if (found.sure) onWordRef.current(found.name);
       onSeenRef.current(found.name, found.sure
-        ? `Sent · trained sign · ${matchPercent(found.distance)}% match`
+        ? `${connectedRef.current ? "Sent" : "Recognised · start a call to send"} · trained sign · ${matchPercent(found.distance)}% match`
         : `Unsure · ${matchPercent(found.distance)}% match · sign it again`);
       setStatus(found.sure ? "ready" : "retry");
       setNotice(`${found.sure ? "Added" : "Unsure, closest"}: “${found.name}”, ${matchPercent(found.distance)}% match`
@@ -212,15 +216,20 @@ export function AslComposer({video, active, onWord, onSeen}: {
                     }}>
                     {phrase} {count < MIN_TAKES ? `${count}/${MIN_TAKES}` : "✓"}
                   </button>
-                  {taught[phrase] && (
-                    <button type="button" aria-label={`Reset ${phrase}`} title={`Delete your takes of “${phrase}”`}
+                  {(taught[phrase] || count > 0) && (
+                    <button type="button" aria-label={`Reset ${phrase}`} title={`Delete your own takes of “${phrase}”, also from your file in data/signs`}
                       className={`${glass} border-l-0 px-2 py-1 hover:bg-red-600/70`}
-                      onClick={() => {
+                      onClick={async () => {
                         const next = {...taughtRef.current};
                         delete next[phrase];
                         saveTaught(next);
-                        if (armed === phrase) setArmed(null);
-                        setNotice(`Your takes for “${phrase}” are deleted.`);
+                        if (armed === phrase) { sessionRef.current = []; setArmed(null); }
+                        // A bad take must leave the file too, or it keeps causing wrong matches.
+                        const name = signer.trim().toLowerCase();
+                        if (!/^[a-z0-9-]{1,30}$/.test(name)) return setNotice("Type your name below first, then press × again.");
+                        const gone = await post({name, remove: phrase});
+                        await loadShared();
+                        setNotice(gone ? `Your takes for “${phrase}” are deleted, ${gone.git}.` : `Could not delete “${phrase}” from data/signs.`);
                       }}>×</button>
                   )}
                 </span>

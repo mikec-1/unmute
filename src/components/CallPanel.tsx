@@ -490,7 +490,7 @@ export function CallPanel({
                   Interactive Call Demo
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--ink-muted)]">
-                  Hear a simulated two-voice call and steer Unmute live with hand signs, head nods, waving, or taught ASL words.
+                  Hear a simulated two-voice call and steer Unmute live with your trained signs or typed messages.
                 </p>
                 <button
                   type="button"

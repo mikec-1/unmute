@@ -9,7 +9,7 @@ export type EngineEvent = "ready" | "signing" | "retry" | "framing" | "error";
 /** Called with an event, or with a finished sign sample (see signMatcher.toSample). */
 export type EngineReport = (event: EngineEvent, sample?: number[]) => void;
 
-const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm";
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"; // same version as the installed package
 const MODEL =
   "https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task";
 

@@ -114,6 +114,9 @@ export interface Match {
 // shortcut: both limits are first guesses, set them from distances seen at a real camera
 export const MAX_DISTANCE = 3;
 export const MIN_MARGIN = 0.15;
+// A sure match is spoken at once, so it needs a closer fit than a match that is only shown.
+// shortcut: 2.0 is about a 51% match, a first guess. Set it from distances seen at a real camera.
+export const SURE_DISTANCE = 2;
 
 /** The taught phrase closest to a sign. Phrases with fewer than MIN_TAKES takes are ignored. */
 export function matchSign(sample: number[], taught: Record<string, number[][]>): Match | null {
@@ -125,7 +128,7 @@ export function matchSign(sample: number[], taught: Record<string, number[][]>):
   if (!best || !Number.isFinite(best.distance)) return null;
   const runnerUp = scored[1]?.distance ?? Infinity;
   const margin = runnerUp === Infinity ? 1 : (runnerUp - best.distance) / runnerUp;
-  return { ...best, runnerUp, sure: best.distance <= MAX_DISTANCE && margin >= MIN_MARGIN };
+  return { ...best, runnerUp, sure: best.distance <= SURE_DISTANCE && margin >= MIN_MARGIN };
 }
 
 /** For display only: 100 for an identical sign, falling as the distance grows. */
