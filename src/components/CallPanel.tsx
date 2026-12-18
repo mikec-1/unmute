@@ -36,8 +36,6 @@ interface CallPanelProps {
   lastGuidance: string;
   suggestedSigns?: GestureKey[];
   busy: boolean;
-  autoSpeak: boolean;
-  onToggleAutoSpeak: () => void;
   onChangeTargetBusiness: (val: string) => void;
   onChangeGoal: (val: string) => void;
   onSendReceptionistLine: (text: string) => void;
@@ -89,8 +87,6 @@ export function CallPanel({
   lastGuidance,
   suggestedSigns = [],
   busy,
-  autoSpeak,
-  onToggleAutoSpeak,
   onChangeTargetBusiness,
   onChangeGoal,
   onSendReceptionistLine,
@@ -296,28 +292,6 @@ export function CallPanel({
                   )}
                 </button>
               </>
-            ) : activeTab === "demo" ? (
-              <button
-                type="button"
-                onClick={onToggleAutoSpeak}
-                title={autoSpeak ? "Mute demo voices" : "Enable demo voices"}
-                className="inline-flex items-center gap-1.5 border border-[var(--hairline)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--canvas)]"
-              >
-                {autoSpeak ? (
-                  <>
-                    <Volume2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Voice
-                  </>
-                ) : (
-                  <>
-                    <VolumeX
-                      className="h-3.5 w-3.5 text-[var(--ink-muted)]"
-                      strokeWidth={1.75}
-                    />
-                    Muted
-                  </>
-                )}
-              </button>
             ) : null}
           </div>
         </div>
@@ -458,7 +432,7 @@ export function CallPanel({
                     onChangeTargetBusiness(e.target.value || "Live Call")
                   }
                   placeholder="Friend, doctor, colleague…"
-                  className="mt-1.5 w-full border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-2 text-xs font-medium text-[var(--ink)] focus:outline-none focus:ring-1 focus:ring-[var(--ink)]"
+                  className="mt-1.5 w-full border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-2 text-base font-medium text-[var(--ink)] focus:outline-none sm:text-xs focus:ring-1 focus:ring-[var(--ink)]"
                 />
                 <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
                   Context / topic (optional)
@@ -468,7 +442,7 @@ export function CallPanel({
                   value={goal}
                   onChange={(e) => onChangeGoal(e.target.value)}
                   placeholder="Quick check-in, ask a question…"
-                  className="mt-1.5 w-full border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-2 text-xs text-[var(--ink)] focus:outline-none focus:ring-1 focus:ring-[var(--ink)]"
+                  className="mt-1.5 w-full border border-[var(--hairline)] bg-[var(--panel)] px-2.5 py-2 text-base text-[var(--ink)] focus:outline-none sm:text-xs focus:ring-1 focus:ring-[var(--ink)]"
                 />
                 <button
                   type="button"
@@ -601,13 +575,13 @@ export function CallPanel({
           onChange={(e) => setUserInput(e.target.value)}
           aria-label="Type a message"
           placeholder="Type a message…"
-          className="min-w-[140px] flex-1 border-0 bg-transparent px-0 py-1.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+          className="min-h-11 min-w-[140px] flex-1 border-0 bg-transparent px-0 py-1.5 text-base text-[var(--ink)] sm:min-h-0 sm:text-xs placeholder:text-[var(--ink-muted)] focus:outline-none"
         />
         <button
           type="submit"
           disabled={busy || !userInput.trim()}
           aria-label="Send message"
-          className="flex h-7 w-7 items-center justify-center bg-[var(--ink)] text-white transition hover:opacity-90 disabled:opacity-30"
+          className="flex h-11 w-11 shrink-0 items-center justify-center bg-[var(--ink)] text-white sm:h-7 sm:w-7 transition hover:opacity-90 disabled:opacity-30"
         >
           <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
         </button>
@@ -629,13 +603,13 @@ export function CallPanel({
             value={receptionistInput}
             onChange={(e) => setReceptionistInput(e.target.value)}
             placeholder="Type incoming line…"
-            className="min-w-[140px] flex-1 border-0 bg-transparent px-0 py-1.5 text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
+            className="min-h-11 min-w-[140px] flex-1 border-0 bg-transparent px-0 py-1.5 text-base text-[var(--ink)] sm:min-h-0 sm:text-xs placeholder:text-[var(--ink-muted)] focus:outline-none"
           />
           <button
             type="submit"
             disabled={busy || !receptionistInput.trim()}
             aria-label="Send incoming line"
-            className="flex h-7 w-7 items-center justify-center bg-[var(--ink)] text-white transition hover:opacity-90 disabled:opacity-30"
+            className="flex h-11 w-11 shrink-0 items-center justify-center bg-[var(--ink)] text-white sm:h-7 sm:w-7 transition hover:opacity-90 disabled:opacity-30"
           >
             <ArrowUp className="h-3.5 w-3.5" strokeWidth={2} />
           </button>

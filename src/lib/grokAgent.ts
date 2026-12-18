@@ -8,6 +8,7 @@ import {
   setSessionContext,
   updateGuidance,
 } from "./store";
+import { composeForCall } from "./callComposer";
 import { AGENT_TOOL_DEFINITIONS, executeAgentTool } from "./tools";
 import type { AgentRequest, AgentResponse, GestureKey, MessageTone } from "./types";
 
@@ -86,21 +87,27 @@ ${Object.entries(signMap)
 
 RULES:
 1. You have real tools: lookup_business, check_calendar, book_calendar_event, send_confirmation_email. USE THEM autonomously whenever relevant!
-   - On "start_call": call lookup_business and check_calendar for today/tomorrow first, then speak a crisp, polite opening line to the receptionist on behalf of ${state.userName}.
+   - On "start_call": spokenReply MUST begin with the words "Hi, hello." Then say you are Unmute, calling on behalf of ${state.userName}, and give one short human reason for calling ${state.targetBusiness}. Do not mention email or read the goal like a checklist. Do not call tools before that hello. After they answer, use lookup_business and check_calendar when a time comes up.
    - On "receptionist_speech": if the receptionist mentions any date/time (e.g. "2 PM or 5 PM"), IMMEDIATELY call check_calendar to detect conflicts. Highlight any busy slot clearly in guidanceForUser, recommend the best gesture in suggestedSigns (e.g. ["Fingers_5", "Thumb_Up", "Thumb_Down"]), and keep spokenReply short (or a polite 1-sentence holding line like "Let me check his schedule for just a second..." if waiting on the user's sign).
-   - On "sign" or "text": interpret the user's gesture/meaning in context of the conversation. If they confirmed a free time slot (e.g., Thumb_Up, Head_Nod, or Fingers_5 when 5 PM was offered), IMMEDIATELY call book_calendar_event AND send_confirmation_email, then produce a natural spokenReply confirming the booking to the receptionist!
+   - On "sign" or "text": read the RECENT TRANSCRIPT first, then decide what this sign or phrase means in that moment. Thumb_Up after a free 5 PM offer means book 5 PM, not a generic yes. A taught phrase like "Hi" or "Thank you" is something to say to the receptionist. If they confirmed a free slot, call book_calendar_event AND send_confirmation_email, then put the confirmation in spokenReply.
    - On "camera_frame" (Vision mode): read any document, bill, medicine box, or scene in the image accurately, explain key risks/deadlines clearly in spokenReply & guidanceForUser, and proactively run check_calendar / book_calendar_event / send_confirmation_email if there is an appointment, deadline, or action item.
 2. NEVER invent calendar events or claim something is booked unless book_calendar_event succeeded.
 3. Return ONLY valid JSON (no markdown fences) with this exact shape:
 {
-  "spokenReply": "What you say out loud to the receptionist (or aloud to a blind user in vision mode). Keep natural, concise (1-3 sentences).",
+  "spokenReply": "The exact line the voice will say aloud to the receptionist. Reason it from the transcript plus this sign or phrase. 1-2 sentences. Do not address the deaf user here.",
   "guidanceForUser": "High-contrast 1-2 line status & prompt shown to the non-verbal/deaf user (e.g. '2 PM CONFLICTS with Lecture. 5 PM is FREE! Show 5 or thumbs-up to book 5 PM.')",
   "suggestedSigns": ["Fingers_5", "Thumb_Up", "Thumb_Down"],
   "tone": "neutral" | "question" | "conflict" | "confirmed"
 }`;
 }
 
-export async function runGrokAgent(req: AgentRequest): Promise<AgentResponse> {
+export async function runGrokAgent(
+  req: AgentRequest,
+  options: { signal?: AbortSignal } = {}
+): Promise<AgentResponse> {
+  // Live Mazed call: Grok only writes the user's line (or their hint); no tools.
+  if (Array.isArray(req.transcript)) return composeForCall(req, options);
+
   setSessionContext({
     activeMode: req.mode,
     activeGoal: req.goal,

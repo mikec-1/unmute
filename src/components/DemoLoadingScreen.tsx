@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-
-/** MediaPipe-style 21-point hand in unit space (palm facing camera). */
-type Pose = Array<[number, number]>;
+import {
+  LOADER_SIGNS,
+  REST_POSE,
+  pickNextLoaderSign,
+  type LoaderSign,
+  type LoaderSignMotion,
+  type Pose,
+} from "@/lib/loaderSigns";
 
 const BONES: Array<[number, number]> = [
   [0, 1],
@@ -72,143 +77,6 @@ const BONE_RADIUS: Record<string, number> = {
 const TIPS = [4, 8, 12, 16, 20];
 const KNUCKLES = [2, 3, 6, 7, 10, 11, 14, 15, 18, 19];
 
-/** Open palm — mannequin rest */
-const OPEN: Pose = [
-  [0.5, 0.88],
-  [0.38, 0.8],
-  [0.3, 0.68],
-  [0.24, 0.56],
-  [0.2, 0.44],
-  [0.42, 0.62],
-  [0.4, 0.48],
-  [0.39, 0.34],
-  [0.38, 0.22],
-  [0.5, 0.6],
-  [0.5, 0.44],
-  [0.5, 0.3],
-  [0.5, 0.16],
-  [0.58, 0.62],
-  [0.6, 0.48],
-  [0.61, 0.34],
-  [0.62, 0.22],
-  [0.66, 0.66],
-  [0.7, 0.54],
-  [0.73, 0.44],
-  [0.76, 0.34],
-];
-
-/** Closed fist */
-const FIST: Pose = [
-  [0.5, 0.86],
-  [0.4, 0.78],
-  [0.34, 0.68],
-  [0.36, 0.58],
-  [0.42, 0.52],
-  [0.44, 0.64],
-  [0.46, 0.54],
-  [0.48, 0.5],
-  [0.5, 0.52],
-  [0.5, 0.62],
-  [0.5, 0.52],
-  [0.5, 0.48],
-  [0.5, 0.5],
-  [0.56, 0.64],
-  [0.54, 0.54],
-  [0.52, 0.5],
-  [0.5, 0.52],
-  [0.62, 0.68],
-  [0.58, 0.58],
-  [0.54, 0.54],
-  [0.5, 0.54],
-];
-
-/** Thumb up (Confirm) */
-const THUMB_UP: Pose = [
-  [0.52, 0.86],
-  [0.46, 0.72],
-  [0.44, 0.56],
-  [0.44, 0.4],
-  [0.44, 0.26],
-  [0.5, 0.66],
-  [0.54, 0.58],
-  [0.56, 0.54],
-  [0.58, 0.52],
-  [0.56, 0.68],
-  [0.6, 0.6],
-  [0.62, 0.56],
-  [0.64, 0.54],
-  [0.6, 0.72],
-  [0.64, 0.64],
-  [0.66, 0.6],
-  [0.68, 0.58],
-  [0.64, 0.78],
-  [0.68, 0.7],
-  [0.7, 0.66],
-  [0.72, 0.64],
-];
-
-/** Victory / peace */
-const VICTORY: Pose = [
-  [0.5, 0.88],
-  [0.4, 0.8],
-  [0.34, 0.7],
-  [0.32, 0.6],
-  [0.34, 0.52],
-  [0.42, 0.62],
-  [0.38, 0.46],
-  [0.34, 0.3],
-  [0.32, 0.16],
-  [0.5, 0.6],
-  [0.52, 0.44],
-  [0.54, 0.28],
-  [0.56, 0.14],
-  [0.58, 0.64],
-  [0.6, 0.56],
-  [0.6, 0.52],
-  [0.58, 0.5],
-  [0.66, 0.68],
-  [0.68, 0.6],
-  [0.68, 0.56],
-  [0.66, 0.54],
-];
-
-/** Pointing up */
-const POINT: Pose = [
-  [0.5, 0.88],
-  [0.4, 0.8],
-  [0.34, 0.7],
-  [0.36, 0.62],
-  [0.42, 0.58],
-  [0.44, 0.62],
-  [0.44, 0.46],
-  [0.44, 0.3],
-  [0.44, 0.14],
-  [0.52, 0.62],
-  [0.54, 0.54],
-  [0.54, 0.5],
-  [0.52, 0.48],
-  [0.58, 0.64],
-  [0.6, 0.56],
-  [0.6, 0.52],
-  [0.58, 0.5],
-  [0.64, 0.68],
-  [0.66, 0.6],
-  [0.66, 0.56],
-  [0.64, 0.54],
-];
-
-/** Flat / open_palm “5” */
-const FIVE: Pose = OPEN.map(([x, y]) => [x + (x - 0.5) * 0.08, y] as [number, number]);
-
-const POSES: Array<{ name: string; pose: Pose }> = [
-  { name: "Open", pose: OPEN },
-  { name: "Confirm", pose: THUMB_UP },
-  { name: "Victory", pose: VICTORY },
-  { name: "Point", pose: POINT },
-  { name: "Fist", pose: FIST },
-  { name: "Five", pose: FIVE },
-];
-
 interface Particle {
   /** offset along bone perpendicular (or joint radial x) */
   ox: number;
@@ -237,6 +105,39 @@ function easeInOut(t: number) {
 function mixPose(a: Pose, b: Pose, t: number): Pose {
   const e = easeInOut(t);
   return a.map((p, i) => [lerp(p[0], b[i][0], e), lerp(p[1], b[i][1], e)]);
+}
+
+/** Turns a pose about a pivot in unit space (screen coords, clockwise positive). */
+function rotatePose(pose: Pose, deg: number, px: number, py: number): Pose {
+  if (deg === 0) return pose;
+  const r = (deg * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return pose.map(([x, y]) => {
+    const dx = x - px;
+    const dy = y - py;
+    return [px + dx * c - dy * s, py + dx * s + dy * c];
+  });
+}
+
+/** Idle motion while the sign is held; `settle` ramps it in once the hand has formed. */
+function animatePose(
+  pose: Pose,
+  motion: LoaderSignMotion,
+  elapsed: number,
+  settle: number
+): Pose {
+  if (motion === "wave") {
+    // Hi / goodbye: rock the hand from the wrist.
+    const deg = Math.sin(elapsed * 0.0065) * 11 * settle;
+    return rotatePose(pose, deg, pose[0][0], pose[0][1]);
+  }
+  if (motion === "nod") {
+    const dy = Math.sin(elapsed * 0.0075) * 0.018 * settle;
+    return pose.map(([x, y]) => [x, y + dy]);
+  }
+  const deg = Math.sin(elapsed * 0.0019) * 2.5 * settle;
+  return rotatePose(pose, deg, 0.5, 0.6);
 }
 
 function boneKey(a: number, b: number) {
@@ -443,11 +344,20 @@ export function DemoLoadingScreen({
 }: DemoLoadingScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [progress, setProgress] = useState(0);
-  const [poseName, setPoseName] = useState(POSES[0].name);
   const [exiting, setExiting] = useState(false);
   const doneRef = useRef(false);
   const particlesRef = useRef<Particle[] | null>(null);
   if (!particlesRef.current) particlesRef.current = buildParticles();
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  /** Sign for this load: picked once on the client, so server and client markup match. */
+  const signIndexRef = useRef<number | null>(null);
+  const [sign, setSign] = useState<LoaderSign | null>(null);
+
+  // Declared before the canvas effect so the sign is chosen before the first frame is drawn.
+  useEffect(() => {
+    if (signIndexRef.current === null) signIndexRef.current = pickNextLoaderSign();
+    setSign(LOADER_SIGNS[signIndexRef.current]);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -458,11 +368,10 @@ export function DemoLoadingScreen({
     let raf = 0;
     const start = performance.now();
     const particles = particlesRef.current!;
-    const poseHold = 700;
-    const poseMorph = 550;
-    const cycle = poseHold + poseMorph;
+    // The hand starts relaxed, forms the sign, then holds it with a small idle motion.
+    const formDelay = 250;
+    const formMs = 750;
     let lastUi = 0;
-    let lastPoseLabel = "";
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -505,26 +414,23 @@ export function DemoLoadingScreen({
         ctx.stroke();
       }
 
-      const cycleIndex =
-        ((Math.floor(elapsed / cycle) % POSES.length) + POSES.length) %
-        POSES.length;
-      const cycleT = (elapsed % cycle) / cycle;
-      const from = POSES[cycleIndex];
-      const to = POSES[(cycleIndex + 1) % POSES.length];
-      const morphT =
-        cycleT < poseHold / cycle
-          ? 0
-          : (elapsed % cycle - poseHold) / poseMorph;
-      const pose = mixPose(from.pose, to.pose, Math.min(1, Math.max(0, morphT)));
-      const label = morphT < 0.5 ? from.name : to.name;
-      if (label !== lastPoseLabel) {
-        lastPoseLabel = label;
-        setPoseName(label);
-      }
+      const current = LOADER_SIGNS[signIndexRef.current ?? 0];
+      const formT = Math.min(1, Math.max(0, (elapsed - formDelay) / formMs));
+      const settle = Math.min(1, Math.max(0, (elapsed - formDelay - formMs) / 600));
+      const pose = animatePose(
+        mixPose(REST_POSE, current.pose, formT),
+        current.motion,
+        elapsed,
+        settle
+      );
 
-      const handScale = Math.min(w, h) * 0.78;
+      // Fit the hand into the space above the caption so it never runs under the text on
+      // short phone screens.
+      const textTop = overlayRef.current?.offsetTop ?? h;
+      const room = Math.max(h * 0.45, textTop - 12);
+      const handScale = Math.min(Math.min(w, h) * 0.84, room * 0.95);
       const ox = w * 0.5 - handScale * 0.5;
-      const oy = h * 0.4 - handScale * 0.52;
+      const oy = room * 0.53 - handScale * 0.5;
 
       const jointXY = (j: number): [number, number] => {
         const p = pose[j];
@@ -556,9 +462,10 @@ export function DemoLoadingScreen({
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
-      // Soft palm silhouette fill
+      // Soft palm silhouette fill. Only the palm is outlined: joining fingertips would draw
+      // webs between raised and folded fingers in shapes like the V or pointing up.
       ctx.beginPath();
-      const silhouette = [0, 1, 2, 3, 4, 8, 12, 16, 20, 19, 18, 17, 0];
+      const silhouette = [0, 1, 2, 5, 9, 13, 17, 0];
       silhouette.forEach((j, idx) => {
         const [x, y] = jointXY(j);
         if (idx === 0) ctx.moveTo(x, y);
@@ -731,17 +638,39 @@ export function DemoLoadingScreen({
     >
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
 
-      <div className="relative z-10 mt-auto flex flex-col items-center px-6 pb-10 pt-6 sm:pb-14">
+      <div
+        ref={overlayRef}
+        className="relative z-10 mt-auto flex flex-col items-center px-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-6 sm:pb-14"
+      >
         <p className="font-display text-3xl font-bold tracking-[-0.04em] text-white sm:text-4xl">
           Unmute
         </p>
-        <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.22em] text-white/45">
-          {poseName}
-          <span className="text-white/25"> · </span>
-          calibrating signs
-        </p>
 
-        <div className="mt-8 w-full max-w-md">
+        {/* Space is kept before the sign is picked so nothing jumps when it fades in. */}
+        <div
+          className={`mt-4 flex min-h-[6.5rem] w-full max-w-sm flex-col items-center text-center transition-opacity duration-500 ${
+            sign ? "opacity-100" : "opacity-0"
+          }`}
+          aria-live="polite"
+        >
+          {sign && (
+            <>
+              <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-white/45">
+                {sign.name}
+                <span className="text-white/25"> · </span>
+                means
+              </p>
+              <p className="mt-1.5 font-display text-2xl font-semibold leading-tight tracking-[-0.02em] text-white sm:text-[1.7rem]">
+                &ldquo;{sign.meaning}&rdquo;
+              </p>
+              <p className="mt-1.5 max-w-[22rem] text-[13px] leading-snug text-white/55 [text-wrap:balance] sm:text-sm">
+                {sign.caption}
+              </p>
+            </>
+          )}
+        </div>
+
+        <div className="mt-6 w-full max-w-md sm:mt-8">
           <div className="mb-2 flex items-end justify-between font-mono text-[11px] tabular-nums text-white/55">
             <span>Loading demo</span>
             <span className="text-sm text-white">{pct}%</span>

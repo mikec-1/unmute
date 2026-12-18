@@ -18,7 +18,7 @@ import { SignCamera } from "@/components/SignCamera";
 import {
   playConnectChime,
   playDialRingtone,
-  speakDemoTurns,
+  playDemoCaptions,
   type DemoTurn,
 } from "@/lib/audioCues";
 import {
@@ -80,7 +80,6 @@ export default function HomePage() {
     DEFAULT_CUSTOM_SIGNS
   );
   const [busy, setBusy] = useState(false);
-  const [autoSpeak, setAutoSpeak] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [startCameraSignal, setStartCameraSignal] = useState(0);
@@ -127,9 +126,6 @@ export default function HomePage() {
     if (demoCancelRef.current) {
       demoCancelRef.current();
       demoCancelRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
     }
   }, []);
 
@@ -302,8 +298,7 @@ export default function HomePage() {
         messages: finalState.messages.slice(0, baseCount),
       });
 
-      demoCancelRef.current = speakDemoTurns(turns, {
-        enabled: autoSpeak,
+      demoCancelRef.current = playDemoCaptions(turns, {
         onTurnStart: (turn, index) => {
           if (demoRunIdRef.current !== runId) return;
           setLiveCaption(turn.text);
@@ -329,7 +324,7 @@ export default function HomePage() {
         },
       });
     },
-    [autoSpeak, markAgentSpeaking]
+    [markAgentSpeaking]
   );
 
   const startDemoCall = useCallback(async () => {
@@ -700,9 +695,6 @@ export default function HomePage() {
     }
 
     if (session.callActive) {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
       const res = await fetch("/api/state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -869,7 +861,7 @@ export default function HomePage() {
             onSendWhisper={(text) => void handleUserWhisper(text)}
             onCameraSnap={(_imageBase64, prompt) => {
               if (percept.status === "connected") {
-                void percept.sendWhisper(prompt);
+                void percept.sendVisionRequest(prompt);
                 setSession((prev) => ({
                   ...prev,
                   messages: [
@@ -907,8 +899,6 @@ export default function HomePage() {
             lastGuidance={session.lastGuidance}
             suggestedSigns={[]} // the suggested gestures are off in a call
             busy={busy}
-            autoSpeak={autoSpeak}
-            onToggleAutoSpeak={() => setAutoSpeak((v) => !v)}
             onChangeTargetBusiness={setTargetBusiness}
             onChangeGoal={setGoal}
             onStartLiveCall={() => void startLiveCall()}

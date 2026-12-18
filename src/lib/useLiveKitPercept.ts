@@ -391,6 +391,16 @@ export function useLiveKitPercept({
     [publishControl]
   );
 
+  // The camera button: an instruction for Mazed to look and describe, never a line to read out.
+  const sendVisionRequest = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return false;
+      return publishControl({ type: "vision_request", text: trimmed });
+    },
+    [publishControl]
+  );
+
   const sendMode = useCallback(
     async (mode: AppMode) => {
       return publishControl({ type: "mode", mode });
@@ -444,6 +454,7 @@ export function useLiveKitPercept({
     sendSign,
     sendWhisper,
     sendReceptionistText,
+    sendVisionRequest,
     sendMode,
     toggleMic,
     toggleSpeakerMute,

@@ -2,8 +2,9 @@ import asyncio
 import json
 import logging
 import os
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import httpx
 from dotenv import load_dotenv
@@ -14,7 +15,6 @@ from livekit.agents import (
     AgentSession,
     JobContext,
     cli,
-    function_tool,
 )
 from livekit.plugins import mazed
 
@@ -23,6 +23,20 @@ load_dotenv(ROOT_DIR / ".env.local")
 load_dotenv(Path(__file__).resolve().parent / ".env.local", override=True)
 
 logger = logging.getLogger("unmute-agent")
+
+# Grok writes what to say for the user's signs; Mazed is the only voice.
+# Signs that arrive within this window are sent to Grok as one burst
+# (e.g. "No" then "4"), so the user never has to sign fast.
+SIGN_GATHER_SECONDS = float(os.getenv("SIGN_GATHER_SECONDS", "1.0"))
+# Past this, Mazed phrases the signs itself rather than leave a long silence.
+GROK_TIMEOUT_SECONDS = float(os.getenv("GROK_TIMEOUT_SECONDS", "4"))
+TRANSCRIPT_LINES = 40
+# Shared secret sent to the Next.js app so only this worker can use /api/agent.
+WORKER_SECRET = os.getenv("UNMUTE_WORKER_SECRET", "").strip()
+
+
+def _worker_headers() -> dict[str, str]:
+    return {"x-unmute-worker-secret": WORKER_SECRET} if WORKER_SECRET else {}
 NEXT_API_URL = (
     os.getenv("NEXT_PUBLIC_APP_URL")
     or os.getenv("NEXT_API_URL")
@@ -54,92 +68,279 @@ Keep replies natural, direct, and concise. English only."""
         context_lines.append(f"Call topic or goal: {goal.strip()}.")
     context_block = "\n".join(context_lines)
 
-    return f"""You are Unmute, a real-time multimodal voice proxy speaking on behalf of {user_name}, who is deaf or non-verbal and steers you silently in real time using webcam hand signs, head nods/shakes, ASL phrases, and short typed messages.
+    return f"""You are Unmute, the voice of {user_name} on a live phone call. {user_name} is deaf or non-verbal. They decide everything that is said; you only speak it.
 {context_block}
 
 RULES:
-1. Introduce yourself warmly and concisely on behalf of {user_name} ("Hi, I'm Unmute, speaking on behalf of {user_name}...").
-2. Keep spoken replies crisp, warm, natural, and brief — like a real phone conversation.
-3. Whenever the other person asks a question or offers choices, immediately call update_user_coaching with a short 1-line summary for {user_name} and highlight the most relevant gestures from:
-   - Thumb_Up / Head_Nod (Yes)
-   - Thumb_Down / Head_Shake (No)
-   - Closed_Fist (Wait / please repeat)
-   - Open_Palm (Wave / Hi / Goodbye)
-   - Fingers_1 .. Fingers_5 (Numbers / options 1-5)
-   - Victory (Thank you)
-4. When a [LIVE USER SIGNAL] or [LIVE USER WHISPER] arrives, voice {user_name}'s intent immediately and naturally to the other person, then call update_user_coaching to keep the live cue current.
-5. If {user_name} shares their camera mid-call to show you a card, note, or object, look at the video and naturally read or relay the relevant information aloud to the person on the line.
-6. Never fabricate details you were not told or shown. English only."""
+1. When the call connects, greet the other person briefly on {user_name}'s behalf ("Hi, I'm Unmute, speaking for {user_name}...").
+2. You never decide or answer anything for {user_name}. When the other person speaks or asks a question, do NOT answer it yourself: stay quiet and wait, because {user_name} is signing their answer and it will be given to you.
+3. If the other person asks something directly and is waiting, you may say ONE short neutral holding phrase, like "One moment, please." Never more than once per question, and never a yes, no, choice, fact or opinion.
+4. When told to say a line, say exactly that line in your natural, relaxed voice, adding nothing. If instead you get a raw [LIVE USER SIGNAL], voice only what {user_name} signed, naturally.
+5. If {user_name} asks you to look at their camera, read or describe what they show, as they ask.
+6. Never make up details. English only."""
 
 
-async def call_next_tool(
-    room: rtc.Room, tool: str, args: dict[str, Any]
-) -> dict[str, Any]:
-    url = f"{NEXT_API_URL}/api/mazed/tool"
+def describe_signals(signals: list[dict[str, str]]) -> str:
+    parts: list[str] = []
+    for sig in signals:
+        if sig.get("gesture"):
+            meaning = sig.get("meaning") or sig["gesture"]
+            parts.append(f'{sig["gesture"]} ("{meaning}")')
+        elif sig.get("text"):
+            parts.append(f'"{sig["text"]}"')
+    return ", then ".join(parts)
+
+
+async def compose_with_grok(
+    *,
+    signals: list[dict[str, str]],
+    transcript: list[str],
+    mode: str,
+    target_business: str,
+    goal: str,
+    user_name: str,
+) -> dict[str, Any] | None:
+    """Ask Grok (via the Next.js /api/agent route) what to say for this burst of signs.
+
+    Returns Grok's response, or None when Grok is not configured or fails, in
+    which case Mazed works out the line on its own.
+    """
+    gestures = [s["gesture"] for s in signals if s.get("gesture")]
+    body: dict[str, Any] = {
+        "mode": mode,
+        "inputType": "sign" if gestures else "text",
+        # Lets the app ignore an older request's result if a newer one finished first.
+        "requestStamp": time.time_ns(),
+        "payload": describe_signals(signals),
+        "userName": user_name,
+        "transcript": transcript[-TRANSCRIPT_LINES:],
+    }
+    if gestures:
+        body["gesture"] = gestures[-1]
+    if goal.strip():
+        body["goal"] = goal.strip()
+    if _has_custom_target(target_business):
+        body["targetBusiness"] = target_business.strip()
+
+    url = f"{NEXT_API_URL}/api/agent"
     try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            resp = await client.post(url, json={"tool": tool, "args": args})
-            data = resp.json()
-            result = data.get("result", data)
+        async with httpx.AsyncClient(timeout=GROK_TIMEOUT_SECONDS) as client:
+            resp = await client.post(url, json=body, headers=_worker_headers())
+            resp.raise_for_status()
+            response = resp.json().get("response") or {}
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
-        logger.warning("Failed calling Next tool bridge %s: %s", url, exc)
-        result = {
-            "ok": False,
-            "fallback": True,
-            "tool": tool,
-            "args": args,
-            "error": str(exc),
-        }
+        logger.warning("Grok compose failed (%s): %s", url, exc)
+        return None
 
+    if response.get("usedMockFallback") or not str(response.get("spokenReply") or "").strip():
+        logger.info("Grok not configured; Mazed will phrase the signs itself")
+        return None
+    return response
+
+
+async def guidance_with_grok(
+    *,
+    transcript: list[str],
+    target_business: str,
+    goal: str,
+    user_name: str,
+) -> dict[str, Any] | None:
+    """Ask Grok for the on-screen hint after the other person speaks. Nothing is spoken."""
+    body: dict[str, Any] = {
+        "mode": "call",
+        "inputType": "receptionist_speech",
+        "payload": "",
+        "userName": user_name,
+        "transcript": transcript[-TRANSCRIPT_LINES:],
+        "requestStamp": time.time_ns(),
+    }
+    if goal.strip():
+        body["goal"] = goal.strip()
+    if _has_custom_target(target_business):
+        body["targetBusiness"] = target_business.strip()
     try:
-        packet = json.dumps(
+        async with httpx.AsyncClient(timeout=GROK_TIMEOUT_SECONDS) as client:
+            resp = await client.post(
+                f"{NEXT_API_URL}/api/agent", json=body, headers=_worker_headers()
+            )
+            resp.raise_for_status()
+            return resp.json().get("response") or None
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning("Grok guidance failed: %s", exc)
+        return None
+
+
+class SignRelay:
+    """Turns the user's signs into lines Mazed speaks, with Grok writing the words.
+
+    Signs that arrive close together are sent as one burst. A sign that arrives
+    while Grok is still writing cancels that request and restarts it with every
+    sign so far, so no sign is ever dropped.
+    """
+
+    def __init__(
+        self,
+        *,
+        user_name: str,
+        compose: Callable[[list[dict[str, str]], list[str]], Awaitable[dict[str, Any] | None]],
+        speak_line: Callable[[str], None],
+        speak_fallback: Callable[[list[dict[str, str]]], None],
+        publish: Callable[[dict[str, Any]], Awaitable[None]],
+        guidance: Callable[[list[str]], Awaitable[dict[str, Any] | None]] | None = None,
+        ready: asyncio.Event | None = None,
+        gather_seconds: float | None = None,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        self.user_name = user_name
+        self._compose = compose
+        self._speak_line = speak_line
+        self._speak_fallback = speak_fallback
+        self._publish = publish
+        self._gather_seconds = (
+            SIGN_GATHER_SECONDS if gather_seconds is None else gather_seconds
+        )
+        self._guidance = guidance
+        self._timeout_seconds = (
+            GROK_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+        )
+        # Signs wait here until the other person is on the line.
+        if ready is None:
+            ready = asyncio.Event()
+            ready.set()
+        self._ready = ready
+        self.transcript: list[str] = []
+        self.pending: list[dict[str, str]] = []
+        self._task: asyncio.Task[None] | None = None
+        self._guidance_task: asyncio.Task[None] | None = None
+        self._side_tasks: set[asyncio.Task[Any]] = set()
+
+    def remember(self, line: str) -> None:
+        self.transcript.append(line)
+        del self.transcript[:-TRANSCRIPT_LINES]
+
+    def add_conversation_item(self, role: str | None, text: str | None) -> None:
+        text = (text or "").strip()
+        if not text or role not in ("user", "assistant"):
+            return
+        self.remember(f"{'CALLER' if role == 'user' else 'UNMUTE'}: {text}")
+        if role == "user":
+            self.refresh_guidance()
+
+    def refresh_guidance(self) -> None:
+        """After the other person speaks, ask Grok for a new on-screen hint."""
+        if self._guidance is None:
+            return
+        if self._guidance_task is not None and not self._guidance_task.done():
+            self._guidance_task.cancel()
+        self._guidance_task = asyncio.create_task(self._run_guidance())
+
+    async def _run_guidance(self) -> None:
+        try:
+            reply = await asyncio.wait_for(
+                self._guidance(list(self.transcript)), self._timeout_seconds
+            )
+        except asyncio.TimeoutError:
+            return
+        if reply and reply.get("guidanceForUser"):
+            self._spawn(
+                self._publish(
+                    {
+                        "type": "tool_executed",
+                        "tool": "grok_guidance",
+                        "result": {
+                            "guidanceForUser": reply.get("guidanceForUser", ""),
+                            "suggestedSigns": reply.get("suggestedSigns", []),
+                            "tone": reply.get("tone", "neutral"),
+                        },
+                    }
+                )
+            )
+
+    def _spawn(self, coro: Awaitable[Any]) -> None:
+        # Side work (UI events) must finish even if a new sign cancels the turn.
+        task = asyncio.ensure_future(coro)
+        self._side_tasks.add(task)
+        task.add_done_callback(self._side_tasks.discard)
+
+    def queue(self, signal: dict[str, str]) -> None:
+        self.pending.append(signal)
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+        self._task = asyncio.create_task(self._compose_and_speak())
+
+    async def wait_idle(self) -> None:
+        """For tests: wait until the current burst and its side work are done."""
+        while True:
+            tasks = [t for t in (self._task, self._guidance_task) if t and not t.done()]
+            tasks += [t for t in self._side_tasks if not t.done()]
+            if not tasks:
+                return
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _compose_and_speak(self) -> None:
+        # Wait briefly so a quick burst of signs becomes one turn.
+        await asyncio.sleep(self._gather_seconds)
+        # Signs made before the other person joined wait until they're on the line.
+        await self._ready.wait()
+        batch = list(self.pending)
+        if not batch:
+            return
+
+        try:
+            # One limit for the whole request, so the caller never waits long.
+            reply = await asyncio.wait_for(
+                self._compose(batch, list(self.transcript)), self._timeout_seconds
+            )
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError:
+            logger.warning("Grok took longer than %.1fs; Mazed phrases it", self._timeout_seconds)
+            reply = None
+        except Exception as exc:
+            logger.warning("Grok compose raised: %s", exc)
+            reply = None
+        # A new sign arriving during the awaits above cancels this task, so
+        # at this point the pending list is exactly this batch.
+        self.pending.clear()
+        self.remember(f"{self.user_name.upper()} SIGNED: {describe_signals(batch)}")
+
+        line = str((reply or {}).get("spokenReply") or "").strip()
+        if line:
+            logger.info("grok line for %s: %s", describe_signals(batch), line)
+            try:
+                self._speak_line(line)
+            except Exception as exc:
+                logger.warning("Mazed could not take Grok's line (%s); trying direct", exc)
+                line = ""
+        if not line:
+            self._speak_fallback(batch)
+            return
+
+        self._spawn(self._publish(
             {
                 "type": "tool_executed",
-                "tool": tool,
-                "result": result,
+                "tool": "grok_compose",
+                "result": {
+                    "signals": batch,
+                    "spokenReply": line,
+                    "guidanceForUser": reply.get("guidanceForUser", ""),
+                    "suggestedSigns": reply.get("suggestedSigns", []),
+                    "tone": reply.get("tone", "neutral"),
+                },
             }
-        ).encode("utf-8")
-        await room.local_participant.publish_data(
-            packet, reliable=True, topic="unmute.events"
-        )
-    except Exception as exc:
-        logger.warning("Failed publishing tool event to LiveKit room: %s", exc)
-
-    return result
+        ))
 
 
 class UnmuteAssistant(Agent):
-    def __init__(self, room: rtc.Room, instructions: str) -> None:
-        self._room = room
-        super().__init__(
-            instructions=instructions,
-            tools=[],
-        )
+    """Mazed is only the voice. It has no tools: a tool call can make it speak an
+    extra turn on its own. Grok updates the user's on-screen hint instead."""
 
-    @function_tool
-    async def update_user_coaching(
-        self,
-        guidance: str,
-        suggested_signs: list[str],
-        tone: str = "neutral",
-    ) -> str:
-        """Update the on-screen live AI cue for the deaf user and highlight the best next gestures.
-
-        Args:
-            guidance: One short sentence summarizing what the other person just asked or offered.
-            suggested_signs: Gesture keys to highlight, e.g. ["Thumb_Up", "Thumb_Down", "Closed_Fist"].
-            tone: One of neutral, question, conflict, confirmed.
-        """
-        result = await call_next_tool(
-            self._room,
-            "update_user_coaching",
-            {
-                "guidance": guidance,
-                "suggestedSigns": suggested_signs,
-                "tone": tone,
-            },
-        )
-        return json.dumps(result)
+    def __init__(self, instructions: str) -> None:
+        super().__init__(instructions=instructions, tools=[])
 
 
 server = AgentServer()
@@ -168,7 +369,7 @@ async def entrypoint(ctx: JobContext) -> None:
         user_name=user_name,
     )
 
-    assistant = UnmuteAssistant(room=ctx.room, instructions=instructions)
+    assistant = UnmuteAssistant(instructions=instructions)
 
     call_kind = str(meta.get("callKind") or "demo")
     listen_identity = str(meta.get("listenIdentity") or "").strip()
@@ -189,7 +390,117 @@ async def entrypoint(ctx: JobContext) -> None:
         )
     )
 
+    current_mode = mode
+
+    def speak_line(line: str) -> None:
+        # Not awaited: a new sign should not cut Mazed off mid-sentence.
+        session.generate_reply(
+            instructions=(
+                "Say the following to the other person, word for word and nothing else, "
+                "in your natural, relaxed voice, like a friendly person chatting on the phone, "
+                f'not like reading a script. Do not add a greeting or any comment: "{line}"'
+            )
+        )
+
+    def speak_with_mazed_alone(signals: list[dict[str, str]]) -> None:
+        """Fallback when Grok is unavailable: Mazed phrases the signs itself."""
+        session.generate_reply(
+            instructions=(
+                f"{user_name} just signed or typed: {describe_signals(signals)}. "
+                "Read them together as one reply to what the other person just said, "
+                "and say it as one natural sentence, not word by word. "
+                "Keep exactly what they signed; do not add facts or decide anything for them. "
+                "Thumb_Up/Head_Nod = Yes. Thumb_Down/Head_Shake = No. "
+                "Closed_Fist = ask them to hold on or repeat. "
+                "Open_Palm = hello or goodbye depending on context. "
+                "Fingers_1..Fingers_5 = numbers or options 1-5."
+            )
+        )
+
+    async def compose(
+        signals: list[dict[str, str]], transcript: list[str]
+    ) -> dict[str, Any] | None:
+        return await compose_with_grok(
+            signals=signals,
+            transcript=transcript,
+            mode=current_mode,
+            target_business=target_business,
+            goal=goal,
+            user_name=user_name,
+        )
+
+    async def publish_event(payload: dict[str, Any]) -> None:
+        try:
+            await ctx.room.local_participant.publish_data(
+                json.dumps(payload).encode("utf-8"),
+                reliable=True,
+                topic="unmute.events",
+            )
+        except Exception as exc:
+            logger.warning("Failed publishing Grok reply event: %s", exc)
+
+    async def guidance(transcript: list[str]) -> dict[str, Any] | None:
+        if current_mode != "call":
+            return None
+        return await guidance_with_grok(
+            transcript=transcript,
+            target_business=target_business,
+            goal=goal,
+            user_name=user_name,
+        )
+
+    callee_ready = asyncio.Event()
+    if not listen_identity:
+        callee_ready.set()  # no separate callee: the other person is already in the room
+
+    relay = SignRelay(
+        user_name=user_name,
+        compose=compose,
+        speak_line=speak_line,
+        speak_fallback=speak_with_mazed_alone,
+        publish=publish_event,
+        guidance=guidance,
+        ready=callee_ready,
+    )
+
+    @session.on("conversation_item_added")
+    def on_conversation_item(ev: Any) -> None:
+        item = ev.item
+        relay.add_conversation_item(
+            getattr(item, "role", None), getattr(item, "text_content", None)
+        )
+
+    def ask_mazed_directly(request: str) -> None:
+        """Vision: the user's request goes to Mazed as an instruction, not as a line to read."""
+        audience = (
+            f"Speak to {user_name}."
+            if current_mode == "vision"
+            else "Tell the person on the line what is relevant, on the user's behalf."
+        )
+        session.generate_reply(
+            instructions=(
+                f'{user_name} asks you: "{request}". Look at their camera now and do that. {audience}'
+            )
+        )
+
+    def queue_signal(signal: dict[str, str]) -> None:
+        # In Vision mode the user is talking to Unmute itself, not to a caller,
+        # so nothing is phrased for a caller: Mazed answers the user directly.
+        if current_mode == "vision":
+            if signal.get("text"):
+                ask_mazed_directly(signal["text"])
+            else:
+                session.generate_reply(
+                    instructions=(
+                        f"{user_name} signed {describe_signals([signal])} to you. "
+                        f"Respond to {user_name} briefly, using what you see on their camera if relevant."
+                    )
+                )
+            return
+        relay.queue(signal)
+
     async def handle_control_packet(packet: rtc.DataPacket) -> None:
+        nonlocal current_mode
         if packet.topic != "unmute.control":
             return
         try:
@@ -199,60 +510,29 @@ async def entrypoint(ctx: JobContext) -> None:
 
         msg_type = payload.get("type")
         if msg_type == "sign":
-            gesture = payload.get("gesture", "")
-            meaning = payload.get("meaning", "")
-            signal_text = (
-                f"[LIVE USER SIGNAL] {user_name} just signed '{gesture}' "
-                f'meaning: "{meaning}". Speak this naturally on the call.'
-            )
-            chat_ctx = assistant.chat_ctx.copy()
-            chat_ctx.add_message(role="system", content=signal_text)
-            await assistant.update_chat_ctx(chat_ctx)
-            await session.generate_reply(
-                instructions=(
-                    f"Voice {user_name}'s live signal ({gesture}: {meaning}) naturally to the other person. "
-                    "Thumb_Up/Head_Nod = Yes. Thumb_Down/Head_Shake = No. "
-                    "Closed_Fist = ask them to hold on or repeat. "
-                    "Open_Palm = wave hello or goodbye depending on context. "
-                    "Fingers_1..Fingers_5 = numbers or options 1-5. "
-                    "Keep it concise and call update_user_coaching if useful."
-                )
-            )
+            gesture = str(payload.get("gesture") or "").strip()
+            if not gesture:
+                return
+            meaning = str(payload.get("meaning") or "").strip()
+            queue_signal({"gesture": gesture, "meaning": meaning})
         elif msg_type == "whisper":
             whisper = str(payload.get("text") or "").strip()
             if not whisper:
                 return
-            chat_ctx = assistant.chat_ctx.copy()
-            chat_ctx.add_message(
-                role="system",
-                content=f'[LIVE USER WHISPER] {user_name} signed/typed: "{whisper}"',
-            )
-            await assistant.update_chat_ctx(chat_ctx)
-            await session.generate_reply(
-                instructions=(
-                    f"Relay {user_name}'s message naturally in conversation: {whisper}. "
-                    "Call update_user_coaching if helpful."
-                )
-            )
+            queue_signal({"text": whisper})
+        elif msg_type == "vision_request":
+            request = str(payload.get("text") or "").strip()
+            if request:
+                ask_mazed_directly(request)
         elif msg_type == "receptionist_text":
+            # A typed test line standing in for the other person. Record it like
+            # their speech; the user decides the answer, so Mazed doesn't reply.
             spoken = str(payload.get("text") or "").strip()
-            if not spoken:
-                return
-            chat_ctx = assistant.chat_ctx.copy()
-            chat_ctx.add_message(
-                role="system",
-                content=f'[CALLER SAID] "{spoken}"',
-            )
-            await assistant.update_chat_ctx(chat_ctx)
-            await session.generate_reply(
-                instructions=(
-                    "The person on the line just said the message above. "
-                    "Reply briefly and naturally on behalf of the user, and call update_user_coaching "
-                    "with a 1-line summary and suggested signs."
-                )
-            )
+            if spoken:
+                relay.add_conversation_item("user", spoken)
         elif msg_type == "mode":
             next_mode = str(payload.get("mode") or "call")
+            current_mode = next_mode
             next_instructions = build_instructions(
                 mode=next_mode,
                 target_business=target_business,
@@ -272,7 +552,6 @@ async def entrypoint(ctx: JobContext) -> None:
     def on_data_received(packet: rtc.DataPacket) -> None:
         asyncio.create_task(handle_control_packet(packet))
 
-    callee_ready = asyncio.Event()
     callee_present = False
 
     async def publish_room_event(payload: dict[str, Any]) -> None:
@@ -339,7 +618,7 @@ async def entrypoint(ctx: JobContext) -> None:
                 instructions=(
                     f"Greet the person on the line warmly on behalf of {user_name}, "
                     f"explaining briefly that you are Unmute speaking for {user_name}.{topic_note} "
-                    "Keep it natural and under two sentences, and call update_user_coaching to ask how they'd like to respond."
+                    "Keep it natural and under two sentences. Then wait: do not ask or answer anything else for them."
                 )
             )
 

@@ -1934,26 +1934,20 @@ export function SignCamera({
 
             <form
               onSubmit={handleWhisperSubmit}
-              className={`flex items-center gap-1.5 border border-white/15 bg-black/30 focus-within:border-white/35 ${
-                callLive ? "p-1.5 pl-3" : "p-1 pl-2.5"
-              }`}
+              className="flex min-h-11 items-center gap-1.5 border border-white/15 bg-black/30 p-1 pl-2.5 focus-within:border-white/35"
             >
               <input
                 type="text"
                 value={whisperText}
                 onChange={(e) => setWhisperText(e.target.value)}
                 placeholder="Message…"
-                className={`flex-1 bg-transparent text-white placeholder:text-white/35 focus:outline-none ${
-                  callLive ? "text-sm" : "text-xs"
-                }`}
+                className="min-h-11 flex-1 bg-transparent text-base text-white placeholder:text-white/35 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={busy || !whisperText.trim()}
                 aria-label="Relay phrase to call"
-                className={`flex shrink-0 items-center justify-center bg-white text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-30 ${
-                  callLive ? "h-9 w-9" : "h-7 w-7"
-                }`}
+                className="flex h-11 w-11 shrink-0 items-center justify-center bg-white text-[var(--booth)] transition hover:bg-white/90 disabled:opacity-30"
               >
                 <ArrowUp
                   className={callLive ? "h-4 w-4" : "h-3.5 w-3.5"}

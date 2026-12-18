@@ -113,6 +113,14 @@ export interface AgentRequest {
   userEmail?: string;
   customSigns?: Partial<CustomSignMap>;
   imageBase64?: string;
+  /**
+   * Recent call lines sent by the Mazed worker ("CALLER: …", "UNMUTE: …").
+   * When set, Grok composes from this instead of the server transcript and
+   * does not log to the server store (the live call transcript lives in the room).
+   */
+  transcript?: string[];
+  /** Worker request time (ns); a hint from an older request never overwrites a newer one. */
+  requestStamp?: number;
 }
 
 export interface AgentResponse {

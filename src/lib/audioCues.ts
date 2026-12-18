@@ -152,172 +152,46 @@ export function playConnectChime(): void {
   }
 }
 
-const RECEPTIONIST_VOICE_PREFS = [
-  "samantha",
-  "karen",
-  "moira",
-  "tessa",
-  "victoria",
-  "google us english",
-  "google uk english female",
-];
-
-const AGENT_VOICE_PREFS = [
-  "daniel",
-  "alex",
-  "arthur",
-  "reed",
-  "aaron",
-  "google uk english male",
-];
-
-function pickVoice(
-  voices: SpeechSynthesisVoice[],
-  preferredNames: string[],
-  avoidVoice?: SpeechSynthesisVoice | null
-): SpeechSynthesisVoice | null {
-  const englishVoices = voices.filter((v) =>
-    v.lang.toLowerCase().startsWith("en")
-  );
-  const pool = englishVoices.length > 0 ? englishVoices : voices;
-  if (pool.length === 0) return null;
-
-  for (const pref of preferredNames) {
-    const match = pool.find(
-      (v) =>
-        v.name.toLowerCase().includes(pref) &&
-        (!avoidVoice || v.name !== avoidVoice.name)
-    );
-    if (match) return match;
-  }
-
-  return (
-    pool.find((v) => !avoidVoice || v.name !== avoidVoice.name) || pool[0]
-  );
-}
-
-export function speakDemoTurns(
+/**
+ * Show the demo call's turns one by one as captions, paced at reading speed.
+ * Nothing is spoken here: Mazed is the only voice in Unmute, so the demo is
+ * silent apart from its ring and connect sounds. Returns a cancel function.
+ */
+export function playDemoCaptions(
   turns: DemoTurn[],
   options: {
-    enabled: boolean;
     onTurnStart?: (turn: DemoTurn, index: number) => void;
     onTurnEnd?: (turn: DemoTurn, index: number) => void;
     onAllDone?: () => void;
   }
 ): () => void {
   let cancelled = false;
-  let activeTimer: ReturnType<typeof setTimeout> | null = null;
-  const hasSpeech =
-    typeof window !== "undefined" &&
-    "speechSynthesis" in window &&
-    typeof SpeechSynthesisUtterance !== "undefined";
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const clearActiveTimer = () => {
-    if (activeTimer !== null) {
-      clearTimeout(activeTimer);
-      activeTimer = null;
-    }
-  };
-
-  const cancel = () => {
-    if (cancelled) return;
-    cancelled = true;
-    clearActiveTimer();
-    if (hasSpeech) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore speech cancel errors
-      }
-    }
-  };
-
-  if (turns.length === 0) {
-    const t = setTimeout(() => {
-      if (!cancelled) options.onAllDone?.();
-    }, 0);
-    activeTimer = t;
-    return cancel;
-  }
-
-  if (options.enabled && hasSpeech) {
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      // ignore
-    }
-  }
-
-  const runVisualStep = (index: number) => {
+  const step = (index: number) => {
     if (cancelled) return;
     if (index >= turns.length) {
       options.onAllDone?.();
       return;
     }
-    const turn = turns[index];
-    options.onTurnStart?.(turn, index);
-    activeTimer = setTimeout(() => {
-      if (cancelled) return;
-      options.onTurnEnd?.(turn, index);
-      runVisualStep(index + 1);
-    }, 650);
-  };
-
-  if (!options.enabled || !hasSpeech) {
-    runVisualStep(0);
-    return cancel;
-  }
-
-  const voices = window.speechSynthesis.getVoices();
-  const receptionistVoice = pickVoice(voices, RECEPTIONIST_VOICE_PREFS);
-  const agentVoice = pickVoice(voices, AGENT_VOICE_PREFS, receptionistVoice);
-
-  const runSpeechStep = (index: number) => {
-    if (cancelled) return;
-    if (index >= turns.length) {
-      options.onAllDone?.();
-      return;
-    }
-
     const turn = turns[index];
     if (!turn.text.trim()) {
-      runSpeechStep(index + 1);
+      step(index + 1);
       return;
     }
-
     options.onTurnStart?.(turn, index);
-
-    let settled = false;
-    const advance = () => {
-      if (settled || cancelled) return;
-      settled = true;
-      clearActiveTimer();
+    const words = turn.text.trim().split(/\s+/).length;
+    const readMs = Math.min(7000, Math.max(1600, words * 320 + 600));
+    timer = setTimeout(() => {
+      if (cancelled) return;
       options.onTurnEnd?.(turn, index);
-      runSpeechStep(index + 1);
-    };
-
-    const watchdogMs = Math.max(2800, turn.text.length * 85 + 1600);
-    activeTimer = setTimeout(advance, watchdogMs);
-
-    try {
-      const utter = new SpeechSynthesisUtterance(turn.text);
-      if (turn.speaker === "receptionist") {
-        if (receptionistVoice) utter.voice = receptionistVoice;
-        utter.pitch = 1.08;
-        utter.rate = 1.02;
-      } else {
-        if (agentVoice) utter.voice = agentVoice;
-        utter.pitch = 0.94;
-        utter.rate = 1.0;
-      }
-      utter.onend = advance;
-      utter.onerror = advance;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      advance();
-    }
+      step(index + 1);
+    }, readMs);
   };
 
-  runSpeechStep(0);
-  return cancel;
+  timer = setTimeout(() => step(0), 0);
+  return () => {
+    cancelled = true;
+    if (timer !== null) clearTimeout(timer);
+  };
 }

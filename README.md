@@ -2,7 +2,17 @@
 
 Built for **Grok Build Hackathon Vienna** (Open Track + Mazed Percept-1 Challenge).
 
-Unmute gives non-verbal, mute, or deaf users a **silent real-time remote** for live voice/phone calls. The user sets a goal once, steers the conversation mid-call with **4-sign recognition / webcam gestures** and custom sign macros, and lets an autonomous agent (**Mazed Percept-1** over LiveKit, with Grok fallback) check their calendar, catch time conflicts, negotiate, book appointments, and send confirmation emails. It also includes a **Blind Vision (Beta)** mode where Percept-1 sees the live camera feed and acts on documents or objects.
+Unmute gives non-verbal, mute, or deaf users a **silent real-time remote** for live voice/phone calls. The user answers with a few simple signs (trained ASL words, a head nod or shake) or a short typed phrase, and Unmute turns them into natural, flowing sentences that **Mazed Percept-1** speaks on the call. It also includes a **Vision** mode where Percept-1 sees the live camera feed and describes documents or objects.
+
+### How a live call works
+
+- **Mazed is the only voice.** Nothing in the app speaks with the browser's voices; Demo Call is captions only.
+- **Grok only reasons.** When the user signs, the Mazed worker (`agent/agent.py`) sends the signs plus the call so far to `POST /api/agent`. Grok (`src/lib/callComposer.ts`, fast `XAI_COMPOSE_MODEL`) writes one natural line, and Mazed says it word for word. Signs made within ~1 s are sent together (`SIGN_GATHER_SECONDS`).
+- **The user stays in control.** Grok keeps exactly what they signed (same answer, choice, number), adds only conversational wording, and never answers for them. Mazed doesn't answer the other person on its own; at most it says "One moment, please."
+- **When the other person speaks,** Grok updates the hint on the user's screen; nothing is spoken.
+- **If Grok is slow or unavailable** (over `GROK_TIMEOUT_SECONDS`), Mazed phrases the signs itself, so the user is never stuck.
+- Set the same `UNMUTE_WORKER_SECRET` for the app and the worker so only the worker can call `/api/agent`.
+- Tests: `cd agent && .venv/bin/python test_sign_relay.py` (worker logic) and `node scripts/test-sign-compose.mjs` (Grok's wording against a running `pnpm dev`).
 
 ---
 
