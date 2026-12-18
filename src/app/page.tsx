@@ -668,11 +668,6 @@ export default function HomePage() {
             callLive={isCallLive}
             perceptCameraShared={percept.cameraShared}
             startCameraSignal={startCameraSignal}
-            onCameraStarted={() => {
-              if (percept.configured && percept.status === "disconnected") {
-                void startPerceptSession();
-              }
-            }}
             onSignTrigger={(ev: SignEvent) => void handleSignTrigger(ev)}
             onSendWhisper={(text) => void handleUserWhisper(text)}
             onCameraSnap={(imageBase64, prompt) =>

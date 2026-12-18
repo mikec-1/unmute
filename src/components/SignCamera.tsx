@@ -1020,7 +1020,9 @@ export function SignCamera({
 
           <button
             type="button"
-            onClick={() => (cameraOn ? stopCamera() : void startCamera(true))}
+            onClick={() =>
+              cameraOn ? stopCamera() : void startCamera(false)
+            }
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition ${
               cameraOn
                 ? "border border-white/20 text-white hover:bg-white/10"
